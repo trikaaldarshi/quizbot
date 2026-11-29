@@ -1,0 +1,79 @@
+import json
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import asdict
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS banks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, bank_id INTEGER NOT NULL REFERENCES banks ON DELETE CASCADE,
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS entries_bank ON entries(bank_id);
+CREATE TABLE IF NOT EXISTS groups (id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS hosts (
+    group_id INTEGER NOT NULL REFERENCES groups, user_id INTEGER NOT NULL,
+    PRIMARY KEY (group_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS messages (
+    chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, revision INTEGER NOT NULL,
+    reserved INTEGER NOT NULL DEFAULT 0, observed_at INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS messages_age ON messages(observed_at);
+"""
+
+
+class Storage:
+    def __init__(self, path: Path):
+        self.path = path
+        with self.connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.path)
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    @staticmethod
+    def insert(db, name, entries):
+        bank = db.execute("INSERT INTO banks(name) VALUES (?)", (name,)).lastrowid
+        db.executemany("INSERT INTO entries(bank_id,payload) VALUES (?,?)",
+                       ((bank, json.dumps(asdict(entry), ensure_ascii=False)) for entry in entries))
+        return bank
+
+    def hosts(self):
+        with self.connect() as db:
+            groups = {group: set() for group, in db.execute("SELECT id FROM groups")}
+            for group, user in db.execute("SELECT group_id,user_id FROM hosts"):
+                groups[group].add(user)
+        return groups
+
+    def record(self, chat, message, revision, now):
+        with self.connect() as db:
+            return db.execute("""
+                INSERT INTO messages(chat_id,message_id,revision,observed_at) VALUES (?,?,?,?)
+                ON CONFLICT(chat_id,message_id) DO UPDATE SET revision=excluded.revision,
+                    observed_at=excluded.observed_at
+                WHERE messages.reserved=0 AND messages.revision < excluded.revision
+                """, (chat, message, revision, now)).rowcount == 1
+
+    def reserve(self, chat, message, revision):
+        with self.connect() as db:
+            return db.execute("""
+                UPDATE messages SET reserved=1
+                WHERE chat_id=? AND message_id=? AND revision=? AND reserved=0
+                """, (chat, message, revision)).rowcount == 1
+
+    def release(self, chat, message, revision):
+        with self.connect() as db:
+            db.execute("""
+                UPDATE messages SET reserved=0 WHERE chat_id=? AND message_id=? AND revision=?
+                """, (chat, message, revision))
