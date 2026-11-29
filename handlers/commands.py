@@ -5,6 +5,7 @@ from time import perf_counter_ns
 
 from telethon import functions
 
+from core.normalizer import normalize
 from handlers.csv_import import parse_csv, parse_manual
 
 HELP = """Saved Messages commands
@@ -22,6 +23,7 @@ HELP = """Saved Messages commands
 /stop
 /test QUESTION
 /status
+/context [CATEGORY EVENT_VERSION | clear]
 /ping
 /logs
 /help"""
@@ -111,14 +113,26 @@ class Commands:
         if command == "/admins":
             return "\n".join(f"{group}: {', '.join(map(str, sorted(users))) or 'no hosts'}"
                              for group, users in sorted(self.listener.hosts.items())) or "No groups configured."
+        if command == "/context":
+            if argument.casefold() == "clear":
+                self.storage.set_context(None)
+                self.listener.context = None
+            elif argument:
+                parts = argument.rsplit(maxsplit=1)
+                if len(parts) != 2 or not all(map(normalize, parts)):
+                    raise ValueError("Usage: /context CATEGORY EVENT_VERSION")
+                self.storage.set_context(parts)
+                self.listener.context = tuple(parts)
+            return f"Active context: {self.context_label()}"
         if command == "/test":
             if not argument:
                 raise ValueError("Usage: /test QUESTION")
-            result = self.banks.matcher.match(argument)
+            result = self.banks.matcher.match(argument, self.listener.context)
             return (f"{result.reason} · {result.method} · {result.elapsed_ns / 1000:.1f} µs\n"
                     f"Entries: {', '.join(map(str, result.entries)) or 'none'}\n{result.answer or ''}")
         if command == "/status":
             return (f"Mode: {self.listener.mode}\nReply group: {self.listener.reply_group or 'none'}"
+                    f"\nActive context: {self.context_label()}"
                     f"\nConfigured groups: {len(self.listener.hosts)}\nConnected: {self.client.is_connected()}")
         if command == "/ping":
             start = perf_counter_ns()
@@ -127,3 +141,9 @@ class Commands:
         if command == "/logs":
             return "\n".join(list(self.log.recent)[-10:])[-4000:] or "No events."
         return HELP if command == "/help" else "Unknown command. See /help."
+
+    def context_label(self):
+        if self.listener.context is None:
+            return "none"
+        category, version = self.listener.context
+        return f"{category} ({version})"

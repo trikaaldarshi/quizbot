@@ -85,3 +85,37 @@ def test_uncertain_send_and_owner_command(tmp_path):
         assert listener.mode == "stopped"
 
     asyncio.run(scenario())
+
+
+def test_saved_messages_context_persists_and_applies_to_listener(tmp_path):
+    async def scenario():
+        listener, client = setup_listener(tmp_path)
+        client.is_connected = Mock(return_value=True)
+        listener.banks.add("events", [
+            Entry("What is the prize?", "July prize", category="Spot Arena", event_version="2026-07"),
+            Entry("What is the prize?", "August prize", category="Spot Arena", event_version="2026-08"),
+        ])
+        commands = Commands(client, 7, listener, listener.banks, listener.storage, Mock())
+
+        async def command(text, sender=7):
+            await commands.handle(SimpleNamespace(chat_id=7, sender_id=sender, out=True, raw_text=text))
+
+        await command("/context Spot Arena 2026-07", sender=8)
+        assert listener.context is None
+        await command("/context Spot Arena 2026-07")
+        await command("/status")
+        assert "Spot Arena (2026-07)" in client.send_message.await_args.args[1]
+        await command("/test What is the prize?")
+        assert "July prize" in client.send_message.await_args.args[1]
+        restarted = Listener(client, listener.storage, listener.banks, Mock(), 30)
+        assert restarted.context == ("Spot Arena", "2026-07")
+        assert restarted.mode == "stopped"
+        restarted.activate("preview")
+        await restarted.handle(event(text="Q: Spot Arena 2026-08: What is the prize?"))
+        assert "August prize" in client.send_message.await_args.args[1]
+        await command("/context clear")
+        await command("/context")
+        assert client.send_message.await_args.args == ("me", "Active context: none")
+        assert listener.storage.get_context() is None
+
+    asyncio.run(scenario())
