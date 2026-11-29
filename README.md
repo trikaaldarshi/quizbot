@@ -1,10 +1,30 @@
-# Telegram Quiz Engine
+<p align="center">
+  <img src="docs/assets/quizbot-banner.svg" alt="Quizbot Telegram Quiz Engine. CSV import, local matching, and private preview." width="100%">
+</p>
 
-Quizbot uses a single Telegram user session to look up answers in local question banks. It accepts messages beginning with `Q:` from configured numeric host IDs in configured groups. It previews answers in Saved Messages by default. Enable group replies only with the organizer's authorization.
+# Quizbot
 
-## Install on Ubuntu Lightsail
+**A self-hosted Telegram quiz engine that answers from your own CSV banks.** It listens for `Q:` messages from approved hosts, resolves them against local data, and previews answers in Saved Messages.
 
-Use an Ubuntu 24.04 instance and connect by SSH, including from Android using Termius. Permit SSH from your own IP in the Lightsail firewall. The service only requires outbound network access.
+![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
+![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-32%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+
+[Install on Ubuntu](#install-on-ubuntu) · [Import CSV banks](#import-csv-banks) · [Commands](#saved-messages-commands) · [Benchmarks](#benchmarks)
+
+## What Quizbot does
+
+| | Capability | How it works |
+| --- | --- | --- |
+| 📥 | **CSV import** | Upload a bank in Saved Messages. SQLite stores it and the in-memory index updates immediately. |
+| 🎯 | **Local retrieval** | Exact and alias lookup run before contextual and fuzzy matching. Unresolved conflicts are skipped. |
+| 🗂️ | **Event context** | Set a persistent category and event version. An explicit event reference overrides the active context. |
+| 🔒 | **Private preview** | `/start` sends matches to Saved Messages. Enable group replies only with organizer authorization. |
+
+## Install on Ubuntu
+
+Use an Ubuntu 24.04 VPS, such as AWS Lightsail. Connect by SSH, including from Android using Termius. Permit SSH from your own IP in the Lightsail firewall. The service only requires outbound network access.
 
 ```sh
 sudo apt update
@@ -31,6 +51,12 @@ sudo journalctl -u quiz_engine -f
 
 Use `sudo systemctl stop quiz_engine`, `sudo systemctl start quiz_engine`, or `sudo systemctl restart quiz_engine` from SSH. After a restart, send `/start` in Saved Messages to reactivate monitoring.
 
+## Import CSV banks
+
+Only `question` and `answer` are required. The specification defines all eight supported fields. Prepare banks externally using the [CSV generation prompt](docs/CSV_GENERATION_PROMPT.md). Review the output against the source, then send it as a document to Saved Messages with `/addcsv` in the caption. See the [CSV specification](docs/CSV_SPECIFICATION.md), [template](examples/template.csv), and [canonical Bybit sample](examples/bybit-spot-trading-arena-quiz.csv).
+
+Set an active event with `/context Spot Trading Arena 2026-07`. The selection survives a restart. You can override it for one question with `/test Spot Trading Arena 2026-07: Leaderboard pool?`.
+
 ## Saved Messages commands
 
 | Command | Action |
@@ -49,11 +75,23 @@ Use `sudo systemctl stop quiz_engine`, `sudo systemctl start quiz_engine`, or `s
 | `/context CATEGORY EVENT_VERSION`, `/context`, `/context clear` | Set, view, or clear the persistent event context |
 | `/status`, `/ping`, `/logs`, `/help` | Inspect mode, measure one Telegram RPC, view recent events, or see command usage |
 
-CSV columns `question` and `answer` are required. Optional columns are `category`, `aliases`, `keywords`, `exclude`, `source`, and `event_version`. Separate values in `aliases`, `keywords`, and `exclude` with a pipe. Only enter aliases you have verified. A successful import immediately becomes available to the matcher. Conflicting answers remain in the banks and block the ambiguous match until the conflict is resolved. Similarity scores are ranking signals.
+## Benchmarks
 
-## Tests and benchmarks
+Measured on Python 3.12 with 1,000 samples per operation and a synthetic bank of 100,000 entries. Figures are in microseconds.
 
-From the repository root:
+| Local operation | Median | P95 | P99 | Max |
+| --- | ---: | ---: | ---: | ---: |
+| Normalize question | 2.92 | 2.98 | 3.88 | 21.35 |
+| Exact dictionary lookup | 0.08 | 0.10 | 0.11 | 0.20 |
+| Full exact match | 4.88 | 5.00 | 8.39 | 62.37 |
+| Full alias match | 3.73 | 3.83 | 6.00 | 36.98 |
+| Full fuzzy match | 7.07 | 7.21 | 13.64 | 25.12 |
+
+The full-match rows measure local normalization and matching. Telegram delivery latency depends on the live connection. Use `/ping` to measure a Telegram RPC round trip on your VPS.
+
+## Run the tests
+
+The latest run passed all 32 tests. Reproduce the tests and benchmark from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -62,24 +100,11 @@ python3 -m venv .venv
 .venv/bin/python -m benchmarks.benchmark_matcher
 ```
 
-The benchmark measures local matching on synthetic banks of 100 to 100,000 entries. Its numbered product identifiers narrow the fuzzy candidate pool. Fuzzy times vary with how many records share the same context. Use `/ping` on an authenticated session to measure Telegram RPC latency separately.
-
-## Troubleshooting
-
-- If authentication fails, stop the service and rerun the interactive login command. Use only one process with the session at a time.
-- If previews are missing, check `/status`, `/admins`, and `/test`. The host must post as their own user ID and start the message with `Q:`. Questions older than `QUIZBOT_MAX_AGE` seconds are skipped.
-- If a question is ambiguous, use `/test` to see the conflicting entry IDs and correct the bank. If nothing matches, add the verified wording as a question or alias.
-- Use `journalctl -u quiz_engine` for service and Telegram errors. Activity logs may include private question and answer text.
-
-## Prepare and import CSV banks
-
-Prepare banks externally using the [CSV generation prompt](docs/CSV_GENERATION_PROMPT.md). Review the output against the source, then send it as a document to Saved Messages with `/addcsv` in the caption. See the [CSV specification](docs/CSV_SPECIFICATION.md), [template](examples/template.csv), and [canonical Bybit sample](examples/bybit-spot-trading-arena-quiz.csv).
-
-Set an active event with `/context Spot Trading Arena 2026-07`. The selection survives a restart. You can override it for one question with `/test Spot Trading Arena 2026-07: Leaderboard pool?`.
+The benchmark measures local matching on synthetic banks of 100 to 100,000 entries. Its numbered product identifiers narrow the fuzzy candidate pool. Fuzzy times vary with how many records share the same context.
 
 ## Update an existing VPS installation
 
-After the update is merged to `main`, run:
+To update from `main`, run the following on the VPS.
 
 ```sh
 sudo systemctl stop quiz_engine
@@ -89,4 +114,14 @@ sudo systemctl start quiz_engine
 sudo systemctl status quiz_engine
 ```
 
-SQLite adds the context table on startup. The service reuses its existing Telegram session and banks under `/var/lib/quizbot`. Check `/status` in Saved Messages and use `/start` to resume private previews.
+On the first startup with event context support, SQLite adds the context table. The service reuses its existing Telegram session and banks under `/var/lib/quizbot`. Check `/status` in Saved Messages and use `/start` to resume private previews.
+## Troubleshooting
+
+- If authentication fails, stop the service and rerun the interactive login command. Use only one process with the session at a time.
+- If previews are missing, check `/status`, `/admins`, and `/test`. The host must post as their own user ID and start the message with `Q:`. Questions older than `QUIZBOT_MAX_AGE` seconds are skipped.
+- If a question is ambiguous, use `/test` to see the conflicting entry IDs and correct the bank. If nothing matches, add the verified wording as a question or alias.
+- Use `journalctl -u quiz_engine` for service and Telegram errors. Activity logs may include private question and answer text.
+
+## Credits and responsibility
+
+**Created by @shukla.** @shukla is not responsible for any misuse, Telegram account restrictions, disqualification from quizzes, or losses arising from the use of Quizbot. Operators are responsible for following Telegram’s terms and each quiz organizer’s rules.
