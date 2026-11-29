@@ -1,0 +1,4 @@
+Telethon>=1.40,<2
+cryptg>=0.5,<1
+uvloop>=0.21,<1
+RapidFuzz>=3.10,<4

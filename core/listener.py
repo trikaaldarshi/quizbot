@@ -1,0 +1,97 @@
+import asyncio
+import re
+import time
+from datetime import UTC, datetime
+
+from telethon.errors import FloodWaitError
+
+QUESTION = re.compile(r"^\s*q:\s*(.+)$", re.IGNORECASE | re.DOTALL)
+
+
+class Listener:
+    def __init__(self, client, storage, banks, log, max_age):
+        self.client = client
+        self.storage = storage
+        self.banks = banks
+        self.log = log
+        self.max_age = max_age
+        self.hosts = storage.hosts()
+        self.mode = "stopped"
+        self.reply_group = None
+        self.generation = 0
+        self.lock = asyncio.Lock()
+        self.send_lock = asyncio.Lock()
+        self.resume_at = 0.0
+        self.last_cleanup = 0.0
+
+    def activate(self, mode, group=None):
+        self.mode, self.reply_group = mode, group
+        self.generation += 1
+
+    def allowed(self, event, generation):
+        age = (datetime.now(UTC) - event.date).total_seconds()
+        return (
+            self.generation == generation
+            and self.mode != "stopped"
+            and (self.mode != "reply" or self.reply_group == event.chat_id)
+            and event.sender_id in self.hosts.get(event.chat_id, ())
+            and -5 <= age <= self.max_age
+        )
+
+    async def handle(self, event):
+        generation = self.generation
+        if not self.allowed(event, generation):
+            return
+        # Record non-question edits too, so they can invalidate a pending revision.
+        prefix = QUESTION.match(event.raw_text or "")
+        revision = int((event.edit_date or event.date).timestamp())
+        if event.edit_date:
+            revision = max(revision, int(event.date.timestamp())) + 1
+        coordinates = (event.chat_id, event.id, revision)
+        async with self.lock:
+            if not self.allowed(event, generation):
+                return
+            now = time.time()
+            if now - self.last_cleanup >= 3600:
+                with self.storage.connect() as db:
+                    db.execute("DELETE FROM messages WHERE observed_at < ?",
+                               (int(now) - max(86400, self.max_age + 60),))
+                self.last_cleanup = now
+            if not self.storage.record(*coordinates, int(now)):
+                self.log.event("duplicate", chat_id=event.chat_id, message_id=event.id)
+                return
+        if not prefix or not (question := prefix[1].strip()):
+            return
+        result = self.banks.matcher.match(question)
+        self.log.event("match", chat_id=event.chat_id, message_id=event.id, question=question,
+                       answer=result.answer, method=result.method, reason=result.reason,
+                       banks=result.banks, score=result.score, elapsed_ns=result.elapsed_ns)
+        if result.answer is None:
+            return
+        for attempt in range(2):
+            async with self.send_lock:
+                delay = self.resume_at - time.monotonic()
+                if delay > 0:
+                    remaining = self.max_age - (datetime.now(UTC) - event.date).total_seconds()
+                    if not self.allowed(event, generation) or delay >= remaining:
+                        return
+                    await asyncio.sleep(delay)
+                if not self.allowed(event, generation) or not self.storage.reserve(*coordinates):
+                    return
+                try:
+                    if self.mode == "reply":
+                        await self.client.send_message(event.chat_id, result.answer, reply_to=event.id, parse_mode=None)
+                    else:
+                        preview = f"Group {event.chat_id} · {result.method}\n{question[:500]}\n\n{result.answer}"
+                        await self.client.send_message("me", preview[:4096], parse_mode=None)
+                    return
+                except FloodWaitError as exc:
+                    self.resume_at = time.monotonic() + exc.seconds
+                    self.storage.release(*coordinates)
+                    self.log.event("flood_wait", seconds=exc.seconds)
+                except Exception as exc:
+                    self.log.event("send_outcome_unknown", error_type=type(exc).__name__,
+                                   chat_id=event.chat_id, message_id=event.id)
+                    return
+            if attempt == 0:
+                await asyncio.sleep(0)
