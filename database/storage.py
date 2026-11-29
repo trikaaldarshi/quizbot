@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS entries (
     payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS entries_bank ON entries(bank_id);
+CREATE TABLE IF NOT EXISTS active_context (
+    id INTEGER PRIMARY KEY CHECK (id=1), category TEXT NOT NULL, event_version TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS groups (id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS hosts (
     group_id INTEGER NOT NULL REFERENCES groups, user_id INTEGER NOT NULL,
@@ -48,6 +51,21 @@ class Storage:
         db.executemany("INSERT INTO entries(bank_id,payload) VALUES (?,?)",
                        ((bank, json.dumps(asdict(entry), ensure_ascii=False)) for entry in entries))
         return bank
+
+    def get_context(self):
+        with self.connect() as db:
+            return db.execute("SELECT category,event_version FROM active_context WHERE id=1").fetchone()
+
+    def set_context(self, context):
+        with self.connect() as db:
+            if context is None:
+                db.execute("DELETE FROM active_context WHERE id=1")
+            else:
+                db.execute("""
+                    INSERT INTO active_context VALUES (1,?,?)
+                    ON CONFLICT(id) DO UPDATE SET category=excluded.category,
+                        event_version=excluded.event_version
+                    """, context)
 
     def hosts(self):
         with self.connect() as db:

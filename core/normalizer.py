@@ -6,7 +6,7 @@ MARK = r"[\u0300-\u036f\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963]"
 WORD = rf"(?:{LETTER}{MARK}*)+"
 TOKEN = re.compile(rf"{WORD}(?:'{WORD})*|\d+(?:[.,:/-]\d+)*|[%$€£₹+−-]", re.UNICODE)
 DISTINCTIONS = {
-    "individual", "team", "minimum", "maximum", "min", "max", "total",
+    "individual", "team", "leaderboard", "bot", "bots", "zero", "fee", "free", "each", "minimum", "maximum", "min", "max", "total",
     "per", "spot", "futures", "maker", "taker", "usdt", "usdc", "start",
     "end", "eligible", "ineligible", "bonus", "bonuses", "cash", "trading",
     "not", "no", "never", "without", "except", "non", "nahi", "nahin",

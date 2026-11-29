@@ -21,7 +21,8 @@ def parse_csv(data: bytes) -> list[Entry]:
             if None in row or None in row.values():
                 raise ValueError("wrong number of columns")
             for key in row:
-                row[key] = row[key].strip()
+                if key not in REQUIRED:
+                    row[key] = row[key].strip()
             for key in ("aliases", "keywords", "exclude"):
                 row[key] = tuple(part.strip() for part in row.get(key, "").split("|") if part.strip())
             entries.append(validate(Entry(**row)))

@@ -1,7 +1,7 @@
 import json
 from threading import Lock
 
-from core.matcher import Matcher, contains
+from core.matcher import Matcher
 from core.normalizer import normalize
 from core.validator import validate
 from database.models import Entry
@@ -46,8 +46,7 @@ class BankManager:
             keys = map(normalize, (entry.question, *entry.aliases))
             for key in keys:
                 candidates = (*updated.exact.get(key, ()), *updated.aliases.get(key, ()))
-                if any(record.entry.answer != entry.answer and
-                       not any(contains(key, phrase) for phrase in record.exclusions)
+                if any(record.entry.answer != entry.answer
                        for record in candidates):
                     conflicts.append(number)
                     break

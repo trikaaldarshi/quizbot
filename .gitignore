@@ -11,3 +11,5 @@ logs/
 *.db-wal
 *.db-shm
 *.csv
+!/examples/template.csv
+!/examples/bybit-spot-trading-arena-quiz.csv

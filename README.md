@@ -46,6 +46,7 @@ Use `sudo systemctl stop quiz_engine`, `sudo systemctl start quiz_engine`, or `s
 | `/start reply GROUP_ID` | Enable group replies for one organizer-authorized group |
 | `/stop` | Stop monitoring and suppress pending retries |
 | `/test QUESTION` | Test the current banks without sending to a group |
+| `/context CATEGORY EVENT_VERSION`, `/context`, `/context clear` | Set, view, or clear the persistent event context |
 | `/status`, `/ping`, `/logs`, `/help` | Inspect mode, measure one Telegram RPC, view recent events, or see command usage |
 
 CSV columns `question` and `answer` are required. Optional columns are `category`, `aliases`, `keywords`, `exclude`, `source`, and `event_version`. Separate values in `aliases`, `keywords`, and `exclude` with a pipe. Only enter aliases you have verified. A successful import immediately becomes available to the matcher. Conflicting answers remain in the banks and block the ambiguous match until the conflict is resolved. Similarity scores are ranking signals.
@@ -69,3 +70,23 @@ The benchmark measures local matching on synthetic banks of 100 to 100,000 entri
 - If previews are missing, check `/status`, `/admins`, and `/test`. The host must post as their own user ID and start the message with `Q:`. Questions older than `QUIZBOT_MAX_AGE` seconds are skipped.
 - If a question is ambiguous, use `/test` to see the conflicting entry IDs and correct the bank. If nothing matches, add the verified wording as a question or alias.
 - Use `journalctl -u quiz_engine` for service and Telegram errors. Activity logs may include private question and answer text.
+
+## Prepare and import CSV banks
+
+Prepare banks externally using the [CSV generation prompt](docs/CSV_GENERATION_PROMPT.md). Review the output against the source, then send it as a document to Saved Messages with `/addcsv` in the caption. See the [CSV specification](docs/CSV_SPECIFICATION.md), [template](examples/template.csv), and [canonical Bybit sample](examples/bybit-spot-trading-arena-quiz.csv).
+
+Set an active event with `/context Spot Trading Arena 2026-07`. The selection survives a restart. You can override it for one question with `/test Spot Trading Arena 2026-07: Leaderboard pool?`.
+
+## Update an existing VPS installation
+
+After the update is merged to `main`, run:
+
+```sh
+sudo systemctl stop quiz_engine
+sudo git -C /opt/quizbot switch main
+sudo git -C /opt/quizbot pull --ff-only origin main
+sudo systemctl start quiz_engine
+sudo systemctl status quiz_engine
+```
+
+SQLite adds the context table on startup. The service reuses its existing Telegram session and banks under `/var/lib/quizbot`. Check `/status` in Saved Messages and use `/start` to resume private previews.

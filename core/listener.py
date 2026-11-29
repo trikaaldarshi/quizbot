@@ -16,6 +16,7 @@ class Listener:
         self.log = log
         self.max_age = max_age
         self.hosts = storage.hosts()
+        self.context = storage.get_context()
         self.mode = "stopped"
         self.reply_group = None
         self.generation = 0
@@ -62,7 +63,7 @@ class Listener:
                 return
         if not prefix or not (question := prefix[1].strip()):
             return
-        result = self.banks.matcher.match(question)
+        result = self.banks.matcher.match(question, self.context)
         self.log.event("match", chat_id=event.chat_id, message_id=event.id, question=question,
                        answer=result.answer, method=result.method, reason=result.reason,
                        banks=result.banks, score=result.score, elapsed_ns=result.elapsed_ns)
