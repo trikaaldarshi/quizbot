@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#101931"/><stop offset="1" stop-color="#192d50"/></linearGradient>
+  <linearGradient id="line" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#46e0be"/><stop offset="1" stop-color="#6aaaff"/></linearGradient>
+</defs>
+<rect x="1" y="1" width="1198" height="378" rx="26" fill="url(#bg)" stroke="#33476c" stroke-width="2"/>
+<path d="M55 372h1090" stroke="url(#line)" stroke-width="5" stroke-linecap="round"/>
+<path d="M630 46H1134M630 333H1134M1100 48V331M1046 48V331M992 48V331M938 48V331M884 48V331M830 48V331M776 48V331M722 48V331M668 48V331" stroke="#253c60" stroke-width="1"/>
+<g font-family="DejaVu Sans">
+<text x="60" y="112" fill="#55dfc1" font-size="18" font-weight="bold" letter-spacing="3">TELEGRAM QUIZ ENGINE</text>
+<text x="56" y="205" fill="#f5f8ff" font-size="86" font-weight="bold">Quizbot</text>
+<text x="62" y="255" fill="#c1cfe8" font-size="25">Local question banks. Private previews.</text>
+<path d="M746 190h48m128 0h48" stroke="#62b8ef" stroke-width="3"/>
+<path d="m787 184 7 6-7 6m176-12 7 6-7 6" fill="none" stroke="#62b8ef" stroke-width="3"/>
+<rect x="620" y="124" width="126" height="132" rx="20" fill="#152744" stroke="#428fb6" stroke-width="2"/>
+<rect x="796" y="124" width="126" height="132" rx="20" fill="#152744" stroke="#50c4b5" stroke-width="2"/>
+<rect x="972" y="124" width="150" height="132" rx="20" fill="#152744" stroke="#579cde" stroke-width="2"/>
+<g fill="none" stroke="#60dcce" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path d="M668 151h22l10 10v31h-32z M690 151v12h10 M675 172h17m-17 9h17"/>
+<circle cx="854" cy="171" r="17"/><path d="m867 184 13 13"/>
+<path d="M1026 153h42v34h-42z M1033 170l8 8 17-17"/>
+</g>
+<g fill="#eef5ff" font-size="17" text-anchor="middle" font-weight="bold">
+<text x="683" y="227">CSV import</text><text x="859" y="227">Match</text><text x="1047" y="227">Preview</text>
+</g>
+</g>
+</svg>
