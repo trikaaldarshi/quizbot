@@ -46,3 +46,18 @@ def test_exact_alias_and_fuzzy_conflicts():
     index = matcher(Entry("What is the campaign reward amount alpha?", "A"),
                     Entry("What is the campaign reward amount bravo?", "B"))
     assert index.match("What is the campaign reward amount?").reason == "ambiguous"
+
+
+@pytest.mark.parametrize("rank", ["second", "third", "fourth", "fifth"])
+def test_fuzzy_reward_rank_never_changes(rank):
+    index = matcher(Entry("What is the first place prize reward in the South Asia Showdown?", "100"))
+    assert index.match(f"What is the {rank} place prize reward in the South Asia Showdown?").answer is None
+
+
+def test_partial_event_metadata_cannot_override_active_event():
+    index = matcher(Entry("Prize?", "100", category="Other event"))
+    assert index.match("Prize?", ("South Asia", "2026")).answer is None
+    index = matcher(Entry("Prize?", "100", event_version="2025"))
+    assert index.match("Prize?", ("South Asia", "2026")).answer is None
+    index = matcher(Entry("Prize?", "100", category="South Asia"))
+    assert index.match("Prize?", ("South Asia", "2026")).answer == "100"

@@ -35,7 +35,24 @@ async def run(config, login):
         if login:
             client = make_client(str(config.state / "telegram"))
             await client.start()
-            print("Telegram session authenticated.")
+            from cryptography.fernet import Fernet
+            from handlers.session_app import SessionVault
+
+            key = os.environ.get("MINI_APP_SESSION_KEY", "")
+            key_path = config.state / "session.key"
+            if not key:
+                if not key_path.exists():
+                    descriptor = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(descriptor, "wb") as file:
+                        file.write(Fernet.generate_key())
+                key = key_path.read_bytes()
+            account = await client.get_me()
+            expected = os.environ.get("OWNER_ID") or os.environ.get("MINI_APP_OWNER_ID")
+            if expected and account.id != int(expected):
+                raise RuntimeError("Login account does not match OWNER_ID")
+            SessionVault(config.state, key).save(StringSession.save(client.session))
+            (config.state / "owner.id").write_text(str(account.id))
+            print("Telegram session authenticated and encrypted session updated.")
             return
         if not panel_token:
             raise RuntimeError("Set BOT_TOKEN to enable the required control bot")
@@ -120,13 +137,15 @@ async def run(config, login):
                 log.event("old_session_disconnect_error", error_type=type(exc).__name__)
 
         attach(client)
+        login_lock = asyncio.Lock()
         if mini_app_url:
             importer = SessionImporter(panel_token, owner, mini_app_url, vault, make_client, activate)
+            importer.lock = login_lock
             runner = await importer.start(int(os.environ.get("MINI_APP_PORT", "8787")))
 
         from handlers.phone_login import PhoneLogin
 
-        phone_login = PhoneLogin(owner, make_client, vault, activate)
+        phone_login = PhoneLogin(owner, make_client, vault, activate, lock=login_lock)
         loop = asyncio.get_running_loop()
         stop = asyncio.Event()
         for sig in (signal.SIGTERM, signal.SIGINT):
@@ -135,7 +154,7 @@ async def run(config, login):
         manager_url = os.environ.get("QUIZBOT_MANAGER_URL") or f"tg://user?id={owner}"
         panel_task = asyncio.create_task(run_panel(panel_token, commands, manager_url, mini_app_url, phone_login))
         stop_task = asyncio.create_task(stop.wait())
-        wait_for = (panel_task, stop_task) if vault else (panel_task, stop_task, client.disconnected)
+        wait_for = (panel_task, stop_task)
         done, _ = await asyncio.wait(wait_for, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()

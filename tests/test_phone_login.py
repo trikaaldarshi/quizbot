@@ -55,3 +55,23 @@ def test_wrong_account_rejected_and_cancel_clears():
         assert login.stage is None
 
     uvloop.run(scenario())
+
+
+def test_failed_code_retries_are_bounded():
+    from telethon.errors import PhoneCodeInvalidError
+
+    async def scenario():
+        client = SimpleNamespace(
+            connect=AsyncMock(), disconnect=AsyncMock(),
+            send_code_request=AsyncMock(return_value=SimpleNamespace(phone_code_hash="hash")),
+            sign_in=AsyncMock(side_effect=PhoneCodeInvalidError(None)),
+        )
+        login = PhoneLogin(7, lambda session: client, Mock(), AsyncMock())
+        await login.begin()
+        await login.submit("+919876543210")
+        for _ in range(3):
+            await login.submit("1 2 3 4 5")
+        assert login.client is None and login.stage is None
+        client.disconnect.assert_awaited_once()
+
+    uvloop.run(scenario())

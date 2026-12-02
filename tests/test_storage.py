@@ -56,3 +56,19 @@ def test_persistent_reservation(tmp_path):
     assert not storage.reserve(-100, 1, 10)
     assert storage.reserve(-100, 1, 11)
     assert not Storage(path).record(-100, 1, 12, 12)
+
+
+def test_existing_message_database_gets_fingerprint_column(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE messages (
+            chat_id INTEGER, message_id INTEGER, revision INTEGER, reserved INTEGER DEFAULT 0,
+            observed_at INTEGER, PRIMARY KEY(chat_id,message_id))""")
+        db.execute("INSERT INTO messages VALUES (-100,1,10,1,10)")
+    storage = Storage(path)
+    assert not storage.record(-100, 1, 11, 11, "new")
+    assert storage.record(-100, 2, 10, 10, "first")
+    assert storage.record(-100, 2, 10, 10, "edit")
+    assert not storage.reserve(-100, 2, 10, "first")
+    assert storage.reserve(-100, 2, 10, "edit")

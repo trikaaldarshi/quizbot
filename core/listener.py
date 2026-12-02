@@ -1,6 +1,7 @@
 # Created by @shuklaji
 
 import asyncio
+import hashlib
 import re
 import time
 from datetime import UTC, datetime
@@ -83,6 +84,7 @@ class Listener:
         revision = int((event.edit_date or event.date).timestamp())
         if event.edit_date:
             revision = max(revision, int(event.date.timestamp())) + 1
+        fingerprint = hashlib.sha256((event.raw_text or "").encode()).hexdigest()
         coordinates = (event.chat_id, event.id, revision)
         async with self.lock:
             if not self.allowed(event, generation):
@@ -93,12 +95,13 @@ class Listener:
                     db.execute("DELETE FROM messages WHERE observed_at < ?",
                                (int(now) - max(86400, self.max_age + 60),))
                 self.last_cleanup = now
-            if not self.storage.record(*coordinates, int(now)):
+            if not self.storage.record(*coordinates, int(now), fingerprint):
                 self.log.event("duplicate", chat_id=event.chat_id, message_id=event.id)
                 return
         if not prefix or not (question := prefix[1].strip()):
             return
-        result = self.banks.matcher.match(question, self.context)
+        matcher = self.banks.matcher
+        result = matcher.match(question, self.context)
         self.log.event("match", chat_id=event.chat_id, message_id=event.id, question=question,
                        answer=result.answer, method=result.method, reason=result.reason,
                        banks=result.banks, score=result.score, elapsed_ns=result.elapsed_ns)
@@ -112,18 +115,23 @@ class Listener:
                     if not self.allowed(event, generation) or delay >= remaining:
                         return
                     await asyncio.sleep(delay)
-                if not self.allowed(event, generation) or not self.storage.reserve(*coordinates):
+                destination = None
+                if self.mode == "reply":
+                    destination = await event.get_input_chat()
+                if matcher is not self.banks.matcher or not self.allowed(event, generation):
+                    return
+                if not self.storage.reserve(*coordinates, fingerprint):
                     return
                 try:
                     if self.mode == "reply":
-                        await self.client.send_message(event.chat_id, result.answer, reply_to=event.id, parse_mode=None)
+                        await self.client.send_message(destination, result.answer, reply_to=event.id, parse_mode=None)
                     else:
                         preview = f"Group {event.chat_id} · {result.method}\n{question[:500]}\n\n{result.answer}"
                         await self.publish_preview(preview, generation)
                     return
                 except FloodWaitError as exc:
                     self.resume_at = time.monotonic() + exc.seconds
-                    self.storage.release(*coordinates)
+                    self.storage.release(*coordinates, fingerprint)
                     self.log.event("flood_wait", seconds=exc.seconds)
                 except Exception as exc:
                     self.log.event("send_outcome_unknown", error_type=type(exc).__name__,

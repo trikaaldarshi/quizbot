@@ -23,6 +23,7 @@ class Commands:
             self.listener.activate("stopped")
             return "Monitoring stopped."
         if command == "/start":
+            generation = self.listener.generation
             try:
                 async with asyncio.timeout(5):
                     account = await self.client.get_me()
@@ -30,6 +31,8 @@ class Commands:
                     raise ValueError("Unauthorized session")
             except Exception:
                 return "Telegram session unavailable. Open Login & Session."
+            if generation != self.listener.generation:
+                return "Start cancelled because monitoring settings changed."
             if not argument:
                 self.listener.activate("preview")
                 return "Monitoring enabled. Matches appear in this private bot panel."
@@ -76,12 +79,14 @@ class Commands:
             if argument.casefold() == "clear":
                 self.storage.set_context(None)
                 self.listener.context = None
+                self.listener.generation += 1
             elif argument:
                 parts = argument.rsplit(maxsplit=1)
                 if len(parts) != 2 or not all(map(normalize, parts)):
                     raise ValueError("Usage: /context CATEGORY EVENT_VERSION")
                 self.storage.set_context(parts)
                 self.listener.context = tuple(parts)
+                self.listener.generation += 1
             return f"Active context: {self.context_label()}"
         if command == "/test":
             if not argument:
@@ -95,7 +100,8 @@ class Commands:
                     f"\nConfigured groups: {len(self.listener.hosts)}\nConnected: {self.client.is_connected()}")
         if command == "/ping":
             start = perf_counter_ns()
-            await self.client(functions.help.GetConfigRequest())
+            async with asyncio.timeout(5):
+                await self.client(functions.help.GetConfigRequest())
             return f"Telegram RPC: {(perf_counter_ns() - start) / 1_000_000:.1f} ms"
         if command == "/logs":
             return "\n".join(list(self.log.recent)[-10:])[-4000:] or "No events."

@@ -11,7 +11,7 @@
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
-![Python test suite](https://img.shields.io/badge/pytest-49%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-65%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
 [Roadmap](#roadmap) · [Flow](#message-flow) · [Install on Ubuntu](#install-on-ubuntu) · [Import CSV banks](#import-csv-banks) · [Controls](#bot-controls) · [Benchmarks](#benchmarks)
 
@@ -117,7 +117,7 @@ The full-match rows measure local normalization and matching. Telegram delivery 
 
 ## Run the tests
 
-The latest run passed all 49 tests. Reproduce the tests and benchmark from the repository root.
+The latest run passed all 65 tests. Reproduce the tests and benchmark from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -175,3 +175,13 @@ For a fresh installation, set `OWNER_ID` to your numeric Telegram user ID alongs
 Open the private bot chat, send `/start`, then choose **Login & Session → Login by Phone**. Send your phone number with country code, the Telegram code as `1 2 3 4 5`, and your 2FA password if prompted. The bot attempts to delete each input before processing it. The attempt expires after five minutes and can be cancelled from the panel.
 
 Successful login saves an encrypted session on the VPS and returns monitoring to the stopped state. The encryption key is stored with restrictive permissions in `session.key`; retain it with the encrypted session across restarts. Codes and passwords are held only while processing the attempt. Bot conversations are cloud chats, so deletion and encryption on the VPS do not provide end-to-end protection for submitted messages. Only the configured owner can use phone login; sudo operators have no login access.
+
+## Latest reliability fixes
+
+Sending `/start` opens a new welcome panel. Subsequent button presses update that panel.
+Running locally reads credentials from `.env`; existing environment values take precedence.
+SSH login updates the encrypted session used by the running service. Stop the service before SSH login.
+
+Queued replies are suppressed when their question bank or event context changes. Same-second message edits
+replace the pending revision. Emergency Stop applies immediately even while another panel action is waiting.
+Approximate matching preserves prize ranks, and event context filters partial metadata from other editions.

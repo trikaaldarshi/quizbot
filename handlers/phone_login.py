@@ -14,12 +14,12 @@ from telethon.sessions import StringSession
 class PhoneLogin:
     """One short-lived owner login attempt, holding credentials only in memory."""
 
-    def __init__(self, owner, factory, vault, activate):
+    def __init__(self, owner, factory, vault, activate, *, lock=None):
         self.owner = owner
         self.factory = factory
         self.vault = vault
         self.activate = activate
-        self.lock = asyncio.Lock()
+        self.lock = lock if lock is not None else asyncio.Lock()
         self.client = None
         self.stage = None
         self.phone = None

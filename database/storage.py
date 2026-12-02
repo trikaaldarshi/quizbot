@@ -40,6 +40,9 @@ class Storage:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(messages)")}
+            if "fingerprint" not in columns:
+                db.execute("ALTER TABLE messages ADD COLUMN fingerprint TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def connect(self):
@@ -102,24 +105,27 @@ class Storage:
                 groups[group].add(user)
         return groups
 
-    def record(self, chat, message, revision, now):
+    def record(self, chat, message, revision, now, fingerprint=""):
         with self.connect() as db:
             return db.execute("""
-                INSERT INTO messages(chat_id,message_id,revision,observed_at) VALUES (?,?,?,?)
+                INSERT INTO messages(chat_id,message_id,revision,observed_at,fingerprint) VALUES (?,?,?,?,?)
                 ON CONFLICT(chat_id,message_id) DO UPDATE SET revision=excluded.revision,
-                    observed_at=excluded.observed_at
-                WHERE messages.reserved=0 AND messages.revision < excluded.revision
-                """, (chat, message, revision, now)).rowcount == 1
+                    observed_at=excluded.observed_at, fingerprint=excluded.fingerprint
+                WHERE messages.reserved=0 AND (
+                    messages.revision < excluded.revision OR
+                    (messages.revision=excluded.revision AND messages.fingerprint != excluded.fingerprint)
+                )
+                """, (chat, message, revision, now, fingerprint)).rowcount == 1
 
-    def reserve(self, chat, message, revision):
+    def reserve(self, chat, message, revision, fingerprint=""):
         with self.connect() as db:
             return db.execute("""
                 UPDATE messages SET reserved=1
-                WHERE chat_id=? AND message_id=? AND revision=? AND reserved=0
-                """, (chat, message, revision)).rowcount == 1
+                WHERE chat_id=? AND message_id=? AND revision=? AND fingerprint=? AND reserved=0
+                """, (chat, message, revision, fingerprint)).rowcount == 1
 
-    def release(self, chat, message, revision):
+    def release(self, chat, message, revision, fingerprint=""):
         with self.connect() as db:
             db.execute("""
-                UPDATE messages SET reserved=0 WHERE chat_id=? AND message_id=? AND revision=?
-                """, (chat, message, revision))
+                UPDATE messages SET reserved=0 WHERE chat_id=? AND message_id=? AND revision=? AND fingerprint=?
+                """, (chat, message, revision, fingerprint))

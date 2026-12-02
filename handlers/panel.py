@@ -122,7 +122,8 @@ def article(title, body="", actions=(), *, rows=(), contact=None, show_credit=Fa
             "Created by ", RichTextUrl(text="@shuklaji", url="https://t.me/shuklaji"),
         ])]))
     if body:
-        blocks.append(InputRichBlockParagraph(text=body[:3500]))
+        blocks.extend(InputRichBlockParagraph(text=body[offset:offset + 3000])
+                      for offset in range(0, len(body), 3000))
     if rows:
         cells = [[RichBlockTableCell(text=value, align="left", valign="middle", is_header=i == 0)
                   for value in row] for i, row in enumerate(rows)]
@@ -216,6 +217,9 @@ class Panel:
         if not isinstance(message, Message) or not self.authorized(message.chat, callback.from_user):
             await callback.answer("You’re not allowed to use this bot", show_alert=True)
             return
+        if callback.data == "qb:stop":
+            # Apply emergency stop before network I/O or a long-running panel action.
+            self.commands.listener.activate("stopped")
         await callback.answer()
         async with self.lock:
             if not self.authorized(message.chat, callback.from_user):
@@ -239,7 +243,15 @@ class Panel:
         self.pending = None
         self.input_mode = None
         if key in {"home", "cancel"}:
-            await self.render()
+            await self.render(body=(
+                "Welcome to Quizbot\n\n"
+                "Connect your Telegram account from Login & Session, then configure Groups and Quiz Hosts. "
+                "Upload your verified CSV question bank and use Test Question to check retrieval.\n\n"
+                "Start Preview displays matched answers privately here. Enable Group Replies from Groups "
+                "when the organizer authorizes automated participation.\n\n"
+                "Use Question Format to change question prefixes, Event Context to choose an edition, "
+                "and Health Check to inspect connectivity. Emergency Stop pauses monitoring immediately."
+            ))
         elif key == "confirm" and previous:
             await self.render("Action complete", await self.execute(*previous), ("home",))
         elif key in {"preview", "stop"}:
@@ -253,7 +265,10 @@ class Panel:
             await self.render("Health Check", actions=("refresh_health", "home"), rows=await self.health())
         elif key == "phone_login" and self.phone_login:
             self.input_mode = "phone_login"
-            await self.render("Login by Phone", await self.phone_login.begin(), ("cancel",))
+            prompt = await self.phone_login.begin()
+            if self.phone_login.stage is None:
+                self.input_mode = None
+            await self.render("Login by Phone", prompt, ("cancel",))
         elif key == "session":
             try:
                 async with asyncio.timeout(5):
@@ -315,6 +330,8 @@ class Panel:
                 return
             if message.text in {"/start", "/help"} or mode is None:
                 if message.text in {"/start", "/help"}:
+                    if message.text == "/start":
+                        self.message_id = None
                     await self.navigate("help" if message.text == "/help" else "home")
                 return
             try:
@@ -336,6 +353,8 @@ class Panel:
             raise ValueError("CSV exceeds Telegram Bot API download limit")
         stream = await self.bot.download(document)
         entries = await asyncio.to_thread(parse_csv, stream.getvalue())
+        if not self.authorized(message.chat, message.from_user):
+            return
         name = PurePath(document.file_name).name
         bank, count, duplicates, conflicts = await asyncio.to_thread(self.commands.banks.add, name, entries)
         self.input_mode = None
@@ -405,6 +424,9 @@ class PanelRouter:
         if message.chat.type != "private" or message.from_user is None:
             return
         user_id = message.from_user.id
+        if user_id == self.owner.owner and self.owner.input_mode == "phone_login":
+            await self.owner.on_message(message)
+            return
         parts = (message.text or "").split(maxsplit=1)
         command = parts[0].casefold() if parts else ""
         if command not in {"/addsudo", "/rmsudo"}:

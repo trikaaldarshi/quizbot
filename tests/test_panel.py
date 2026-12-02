@@ -1,6 +1,7 @@
 # Created by @shuklaji
 
 from io import BytesIO
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -66,13 +67,17 @@ def test_panel_csv_uses_existing_importer():
         commands = SimpleNamespace(owner=7, banks=SimpleNamespace(add=Mock(return_value=(1, 1, 0, []))))
         panel = Panel(bot, commands, "tg://user?id=7")
         doc = SimpleNamespace(file_name="bank.csv", file_size=20)
-        await panel.import_csv(SimpleNamespace(document=doc))
+        await panel.import_csv(SimpleNamespace(document=doc,
+                                                       chat=SimpleNamespace(type="private", id=7),
+                                                       from_user=SimpleNamespace(id=7)))
         name, entries = commands.banks.add.call_args.args
         assert name == "bank.csv"
         assert entries[0].answer == "A"
         doc.file_name = "saved.session"
         with pytest.raises(ValueError):
-            await panel.import_csv(SimpleNamespace(document=doc))
+            await panel.import_csv(SimpleNamespace(document=doc,
+                                                       chat=SimpleNamespace(type="private", id=7),
+                                                       from_user=SimpleNamespace(id=7)))
         assert bot.download.await_count == 1
 
     uvloop.run(scenario())
@@ -207,5 +212,58 @@ def test_owner_phone_input_deleted_before_submission():
         login.submit.side_effect = submit
         await panel.on_message(message)
         login.submit.assert_awaited_once_with("1 2 3 4 5")
+
+    uvloop.run(scenario())
+
+
+def test_article_preserves_full_answer_text():
+    from aiogram.types import InputRichBlockParagraph
+
+    text = "Answer " * 700
+    content = article("Answer", text)
+    assert "".join(block.text for block in content.blocks
+                   if isinstance(block, InputRichBlockParagraph)) == text
+
+
+def test_emergency_stop_applies_while_panel_lock_is_busy():
+    from datetime import UTC, datetime
+    from aiogram.types import Chat, Message, User
+
+    async def scenario():
+        stopped = asyncio.Event()
+        listener = SimpleNamespace(activate=lambda mode: stopped.set())
+        bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=1)),
+                              edit_message_text=AsyncMock())
+        panel = Panel(bot, SimpleNamespace(owner=7, listener=listener), None)
+        panel.message_id = 1
+        await panel.lock.acquire()
+        callback = SimpleNamespace(
+            message=Message(message_id=1, date=datetime.now(UTC), chat=Chat(id=7, type="private")),
+            from_user=User(id=7, is_bot=False, first_name="Owner"),
+            data="qb:stop", answer=AsyncMock(),
+        )
+        task = asyncio.create_task(panel.on_callback(callback))
+        await asyncio.wait_for(stopped.wait(), timeout=1)
+        assert panel.lock.locked()
+        task.cancel()
+        panel.lock.release()
+        await asyncio.gather(task, return_exceptions=True)
+
+    uvloop.run(scenario())
+
+
+def test_start_always_sends_a_fresh_detailed_panel():
+    async def scenario():
+        bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=10)),
+                              edit_message_text=AsyncMock())
+        panel = Panel(bot, SimpleNamespace(owner=7), None)
+        message = SimpleNamespace(chat=SimpleNamespace(type="private", id=7),
+                                  from_user=SimpleNamespace(id=7), text="/start")
+        await panel.on_message(message)
+        await panel.on_message(message)
+        assert bot.send_rich_message.await_count == 2
+        bot.edit_message_text.assert_not_awaited()
+        content = bot.send_rich_message.await_args.kwargs["rich_message"]
+        assert any("Welcome to Quizbot" in str(getattr(block, "text", "")) for block in content.blocks)
 
     uvloop.run(scenario())

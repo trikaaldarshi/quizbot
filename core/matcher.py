@@ -95,13 +95,14 @@ class Matcher:
             result = self._match(key, started, active)
             if result.reason != "unmatched":
                 return result
-            return self._match(key, started, ("", ""), legacy=True)
+            return self._match(key, started, active, legacy=True)
         return self._match(key, started)
 
     def _match(self, key, started, scope=None, *, full_key=None, legacy=False):
         def in_scope(row):
             if legacy:
-                return not (row.category and row.version)
+                return ((not row.category or row.category == scope[0])
+                        and (not row.version or row.version == scope[1]))
             return scope is None or (row.category, row.version) == scope
 
         exact = self.exact.get(key, ())

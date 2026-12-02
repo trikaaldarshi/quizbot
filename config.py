@@ -14,6 +14,17 @@ class Config:
 
     @classmethod
     def from_env(cls):
+        env_file = Path(".env")
+        if env_file.is_file():
+            for line in env_file.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                name, value = line.removeprefix("export ").split("=", 1)
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+                    value = value[1:-1]
+                os.environ.setdefault(name.strip(), value)
         api_id = int(os.environ.get("API_ID") or os.environ.get("TELEGRAM_API_ID", "0"))
         api_hash = os.environ.get("API_HASH") or os.environ.get("TELEGRAM_API_HASH", "")
         max_age = int(os.environ.get("QUIZBOT_MAX_AGE", "30"))

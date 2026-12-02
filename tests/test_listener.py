@@ -30,7 +30,8 @@ def setup_listener(tmp_path):
 def event(message=1, sender=42, text="Q: What is the prize?", age=0, edit=False):
     date = datetime.now(UTC) - timedelta(seconds=age)
     return SimpleNamespace(chat_id=-100, sender_id=sender, id=message, date=date,
-                           edit_date=datetime.now(UTC) if edit else None, raw_text=text)
+                           edit_date=datetime.now(UTC) if edit else None, raw_text=text,
+                           get_input_chat=AsyncMock(return_value=-100))
 
 
 def test_burst_preview_edits_and_restart(tmp_path):
@@ -140,5 +141,75 @@ def test_custom_question_format_applies_and_survives_restart(tmp_path):
         restarted = Listener(client, listener.storage, listener.banks, Mock(), 30)
         assert restarted.question_format == "Ques {n}: | Question: | Quiz."
         assert restarted.question_pattern.match("ques 999: What is the prize?")[1] == "What is the prize?"
+
+    asyncio.run(scenario())
+
+
+def test_settings_change_suppresses_waiting_reply(tmp_path):
+    async def scenario():
+        listener, client = setup_listener(tmp_path)
+        listener.activate("reply", -100)
+        await listener.send_lock.acquire()
+        task = asyncio.create_task(listener.handle(event()))
+        await asyncio.sleep(0)
+        commands = Commands(client, 7, listener, listener.banks, listener.storage, Mock())
+        await commands.execute("/context", "New event 2027")
+        listener.send_lock.release()
+        await task
+        client.send_message.assert_not_awaited()
+
+    asyncio.run(scenario())
+
+
+def test_stop_wins_over_pending_start(tmp_path):
+    async def scenario():
+        listener, client = setup_listener(tmp_path)
+        pending = asyncio.Event()
+        async def get_me():
+            await pending.wait()
+            return SimpleNamespace(id=7)
+        client.get_me = get_me
+        commands = Commands(client, 7, listener, listener.banks, listener.storage, Mock())
+        task = asyncio.create_task(commands.execute("/start", ""))
+        await asyncio.sleep(0)
+        listener.activate("stopped")
+        pending.set()
+        assert "cancelled" in await task
+        assert listener.mode == "stopped"
+
+    asyncio.run(scenario())
+
+
+def test_bank_change_suppresses_waiting_reply(tmp_path):
+    async def scenario():
+        listener, client = setup_listener(tmp_path)
+        listener.activate("reply", -100)
+        await listener.send_lock.acquire()
+        task = asyncio.create_task(listener.handle(event()))
+        await asyncio.sleep(0)
+        listener.banks.delete("banks", 1)
+        listener.send_lock.release()
+        await task
+        client.send_message.assert_not_awaited()
+
+    asyncio.run(scenario())
+
+
+def test_latest_edit_in_same_second_replaces_pending_answer(tmp_path):
+    async def scenario():
+        listener, client = setup_listener(tmp_path)
+        listener.banks.add("other", [Entry("What is the other prize?", "Two")])
+        listener.activate("reply", -100)
+        await listener.send_lock.acquire()
+        first = event(edit=True)
+        second = event(text="Q: What is the other prize?", edit=True)
+        second.edit_date = first.edit_date
+        pending = asyncio.create_task(listener.handle(first))
+        await asyncio.sleep(0)
+        edited = asyncio.create_task(listener.handle(second))
+        await asyncio.sleep(0)
+        listener.send_lock.release()
+        await asyncio.gather(pending, edited)
+        client.send_message.assert_awaited_once_with(-100, "Two", reply_to=1, parse_mode=None)
 
     asyncio.run(scenario())
