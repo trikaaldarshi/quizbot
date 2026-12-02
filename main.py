@@ -21,7 +21,9 @@ async def run(config, login):
     client = TelegramClient(str(config.state / "telegram"), config.api_id, config.api_hash,
                             connection_retries=5, request_retries=0, flood_sleep_threshold=0,
                             raise_last_call_error=True)
-    log = EventLog((config.api_hash,))
+    panel_token = os.environ.get("QUIZBOT_PANEL_TOKEN", "")
+    panel_task = None
+    log = EventLog((config.api_hash, panel_token))
     try:
         if login:
             await client.start()
@@ -57,13 +59,26 @@ async def run(config, login):
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, lambda: asyncio.create_task(client.disconnect()))
         log.event("ready", mode="stopped")
-        await client.run_until_disconnected()
+        if panel_token:
+            from handlers.panel import run_panel
+
+            manager_url = os.environ.get("QUIZBOT_MANAGER_URL") or f"tg://user?id={account.id}"
+            panel_task = asyncio.create_task(run_panel(panel_token, commands, manager_url))
+            disconnected = asyncio.ensure_future(client.disconnected)
+            done, _ = await asyncio.wait((panel_task, disconnected), return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        else:
+            await client.run_until_disconnected()
     except Exception as exc:
         log.event("service_error", error_type=type(exc).__name__)
         if isinstance(exc, RuntimeError):
             log.event("service_action", detail=str(exc))
         raise SystemExit(1) from None
     finally:
+        if panel_task is not None and not panel_task.done():
+            panel_task.cancel()
+            await asyncio.gather(panel_task, return_exceptions=True)
         await client.disconnect()
         log.close()
 

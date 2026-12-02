@@ -125,3 +125,15 @@ On the first startup with event context support, SQLite adds the context table. 
 ## Credits and responsibility
 
 **Created by @shukla.** @shukla is not responsible for any misuse, Telegram account restrictions, disqualification from quizzes, or losses arising from the use of Quizbot. Operators are responsible for following Telegram’s terms and each quiz organizer’s rules.
+
+## Optional Telegram control panel
+
+To install the owner-only Aiogram panel, install its optional dependencies in the VPS virtual environment:
+
+```sh
+sudo /opt/quizbot/.venv/bin/python -m pip install -r /opt/quizbot/requirements-panel.txt
+```
+
+Set `QUIZBOT_PANEL_TOKEN` in the private service environment file using a token from BotFather. Optionally set `QUIZBOT_MANAGER_URL` to your public contact link. Restart the service and send `/start` in a private chat with the bot. Access is limited to the numeric ID of the authenticated Telethon account.
+
+The panel uses headings, tables, and colored buttons embedded in a Telegram Rich Message. Use a Telegram client that supports Rich Messages. The bot starts after the existing Telethon session is authenticated. Use **Login & Session → Health Check** to verify the session. The dashboard shares banks, event context, and monitoring controls with Saved Messages. Enable group replies only after obtaining organizer authorization.
