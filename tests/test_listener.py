@@ -114,3 +114,16 @@ def test_context_persists_and_applies_to_listener(tmp_path):
         assert listener.storage.get_context() is None
 
     asyncio.run(scenario())
+
+
+def test_numbered_question_prefixes(tmp_path):
+    async def scenario():
+        listener, client = setup_listener(tmp_path)
+        listener.activate("reply", -100)
+        valid = ("Q:", "Q1:", "Q2:", "Q3:", "Q4:", "q5:")
+        invalid = ("Q0:", "Q6:", "Q10:", "Q01:", "Announcement Q3:")
+        for number, prefix in enumerate((*valid, *invalid), start=1):
+            await listener.handle(event(number, text=f"{prefix} What is the prize?"))
+        assert [call.kwargs["reply_to"] for call in client.send_message.await_args_list] == list(range(1, 7))
+
+    asyncio.run(scenario())

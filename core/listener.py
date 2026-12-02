@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from telethon.errors import FloodWaitError
 
-QUESTION = re.compile(r"^\s*q:\s*(.+)$", re.IGNORECASE | re.DOTALL)
+QUESTION = re.compile(r"^\s*q[1-5]?:\s*(.+)$", re.IGNORECASE | re.DOTALL)
 
 
 class Listener:

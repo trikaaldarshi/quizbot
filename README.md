@@ -6,12 +6,12 @@
 
 # Quizbot
 
-**A self-hosted Telegram quiz engine that answers from your own CSV banks.** It listens for `Q:` messages from approved hosts, resolves them against local data, and previews answers in the owner's private bot panel.
+**A self-hosted Telegram quiz engine that answers from your own CSV banks.** It listens for `Q:` and `Q1:` through `Q5:` messages from approved hosts, resolves them against local data, and previews answers in the owner's private bot panel.
 
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
-![Python test suite](https://img.shields.io/badge/pytest-39%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-40%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
 [Roadmap](#roadmap) · [Flow](#message-flow) · [Install on Ubuntu](#install-on-ubuntu) · [Import CSV banks](#import-csv-banks) · [Controls](#bot-controls) · [Benchmarks](#benchmarks)
 
@@ -22,7 +22,7 @@
 | 🛠️ Deploy | Install Quizbot on Ubuntu, configure the environment, and authenticate the Telethon session. | The `quiz_engine` service is active. |
 | 📋 Prepare | Import a reviewed CSV bank. Set an event context if you use multiple editions. | **Question Banks** lists your bank and **Test Question** returns the expected answer. |
 | 👥 Configure | Add the group ID and authorize the quiz host by numeric ID. Use the Aiogram panel to resolve a host's username. | **Quiz Hosts** lists the host under the correct group. |
-| 👀 Preview | Tap **Start Preview** in the panel. Have the host send a fresh `Q:` message. | The latest match appears on the panel home screen. |
+| 👀 Preview | Tap **Start Preview** in the panel. Have the host send a fresh question, such as `Q3: What is the prize?`. | The latest match appears on the panel home screen. |
 | ✅ Operate | Enable group replies only with organizer authorization. Use **Emergency Stop** to pause monitoring. | **Status & Logs** shows the selected mode and reply group. |
 
 ## Message flow
@@ -31,7 +31,7 @@
 flowchart LR
     CSV["Reviewed CSV"] --> Import["Owner-only Aiogram panel"]
     Import --> Data["SQLite banks and RAM index"]
-    Host["Approved host sends Q:"] --> Listener["Telethon checks group, host, and freshness"]
+    Host["Approved host sends a quiz question"] --> Listener["Telethon checks group, host, and freshness"]
     Listener --> Match["Match using the active event context"]
     Data --> Match
     Match -->|Clear answer, preview mode| Preview["Private bot panel preview"]
@@ -115,7 +115,7 @@ The full-match rows measure local normalization and matching. Telegram delivery 
 
 ## Run the tests
 
-The latest run passed all 39 tests. Reproduce the tests and benchmark from the repository root.
+The latest run passed all 40 tests. Reproduce the tests and benchmark from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -146,7 +146,7 @@ On the first startup with event context support, SQLite adds the context table. 
 ## Troubleshooting
 
 - If authentication fails, stop the service and rerun the interactive login command. Use only one process with the session at a time.
-- If previews are missing, check **Status & Logs**, **Quiz Hosts**, and **Test Question**. The host must post as their own user ID and start the message with `Q:`. Questions older than `QUIZBOT_MAX_AGE` seconds are skipped.
+- If previews are missing, check **Status & Logs**, **Quiz Hosts**, and **Test Question**. The host must post as their own user ID and start the message with `Q:` or `Q1:` through `Q5:`. Questions older than `QUIZBOT_MAX_AGE` seconds are skipped.
 - If a question is ambiguous, use **Test Question** to see the conflicting entry IDs and correct the bank. If nothing matches, add the verified wording as a question or alias.
 - Use `journalctl -u quiz_engine` for service and Telegram errors. Activity logs may include private question and answer text.
 
