@@ -23,23 +23,44 @@ from telethon.tl.types import User
 from handlers.csv_import import parse_csv
 
 MENU = {
-    "preview": ("Start Preview", "🟢", "6214968868750762848", "success"),
-    "stop": ("Stop", "🔴", "6217261797171273385", "danger"),
-    "hosts": ("Quiz Hosts", "👤", "5256143829672672750", "primary"),
+    "preview": ("Start Preview", "▶", "5870921127685001066", "success"),
+    "stop": ("Emergency Stop", "🛑", "5213125716408808971", "danger"),
+    "hosts": ("Quiz Hosts", "⭐️", "6086888571707339638", "primary"),
     "groups": ("Groups", "👥", "6311899902595047244", "primary"),
     "csv": ("Upload CSV", "🗂", "5766994197705921104", "primary"),
     "banks": ("Question Banks", "🔎", "5818687127000452892", "primary"),
     "context": ("Event Context", "🔄", "6215242857599477683", "primary"),
     "test": ("Test Question", "👀", "6215345988354187078", "primary"),
     "session": ("Login & Session", "📸", "6217445123555336373", "primary"),
-    "status": ("Status & Logs", "💬", "6215416829544766538", "primary"),
-    "help": ("Help", "📞", "6309761515687780917", "primary"),
-    "health": ("Health Check", "🫙", "6215077716106945098", "primary"),
-    "home": ("Back", "🔙", "5352759161945867747", "primary"),
+    "status": ("Status & Logs", "📊", "5870930636742595124", "primary"),
+    "help": ("Help", "ℹ️", "6215374700210561803", "primary"),
+    "health": ("Health Check", "💚", "6201713259645507075", "primary"),
+    "home": ("Back", "◀️", "5877629862306385808", "link"),
     "confirm": ("Confirm", "✅", "5357069174512303778", "success"),
     "cancel": ("Cancel", "✖️", "5974083768233760323", "danger"),
 }
-HOME = tuple(MENU)[:12]
+HOME = (
+    "preview", "stop", "hosts", "groups", "csv", "banks", "context",
+    "test", "session", "status", "help", "health",
+)
+ACTION_STYLES = {
+    "add_host": ("➕", "6215170388616291021", "success"),
+    "add_group": ("➕", "6215170388616291021", "success"),
+    "add_answer": ("➕", "6215170388616291021", "success"),
+    "remove_host": (None, None, "danger"),
+    "reply": ("▶️", "6102907657260114249", "primary"),
+    "delete_bank": (None, None, "danger"),
+    "delete_answer": (None, None, "danger"),
+    "set_context": ("✏️", "6086830628303545708", "primary"),
+    "clear_context": ("🔄", "6217268849507573473", "primary"),
+    "logs": ("📋", "5312445916005826522", "primary"),
+    "ping": ("📡", "6019336759140165949", "primary"),
+    "refresh_health": ("🔄", "6217268849507573473", "success"),
+}
+ACTION_LABELS = {
+    "clear_context": "Clear Context", "logs": "Recent Logs", "ping": "Telegram Ping",
+    "refresh_health": "Run Check",
+}
 ACTIONS = {
     "add_host": ("Add Host", "Send GROUP_ID followed by @username or USER_ID."),
     "remove_host": ("Remove Host", "Send GROUP_ID followed by USER_ID."),
@@ -73,12 +94,11 @@ def emoji(icon, identifier):
 def rich_button(key):
     if key in MENU:
         label, icon, identifier, style = MENU[key]
-        return RichMessageButton(text=[emoji(icon, identifier), f" {label}"], style=style,
-                                 callback_data=f"qb:{key}")
-    label = ACTIONS[key][0] if key in ACTIONS else {
-        "clear_context": "Clear Context", "logs": "Recent Logs", "ping": "Telegram Ping",
-    }[key]
-    return RichMessageButton(text=label, style="primary", callback_data=f"qb:{key}")
+    else:
+        label = ACTIONS[key][0] if key in ACTIONS else ACTION_LABELS[key]
+        icon, identifier, style = ACTION_STYLES[key]
+    text = [emoji(icon, identifier), f" {label}"] if identifier else label
+    return RichMessageButton(text=text, style=style, callback_data=f"qb:{key}")
 
 
 def article(title, body="", actions=(), *, rows=(), contact=None):
@@ -180,10 +200,10 @@ class Panel:
             await self.render("Monitoring", result, HOME)
         elif key in SCREENS:
             command, actions = SCREENS[key]
-            title = MENU[key][0] if key in MENU else rich_button(key).text
+            title = MENU[key][0] if key in MENU else ACTION_LABELS[key]
             await self.render(title, await self.execute(command), (*actions, "home"))
-        elif key == "health":
-            await self.render("Health Check", actions=("health", "home"), rows=await self.health())
+        elif key in {"health", "refresh_health"}:
+            await self.render("Health Check", actions=("refresh_health", "home"), rows=await self.health())
         elif key == "session":
             await self.render("Login & Session",
                               "This panel uses the Telethon session configured on the VPS. "

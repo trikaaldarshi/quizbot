@@ -74,3 +74,16 @@ def test_panel_csv_uses_existing_importer():
         assert bot.download.await_count == 1
 
     uvloop.run(scenario())
+
+
+def test_existing_panel_submenu_icons_and_styles():
+    from handlers.panel import SCREENS, rich_button
+
+    for _, actions in SCREENS.values():
+        for action in actions:
+            assert rich_button(action).callback_data == f"qb:{action}"
+    assert rich_button("logs").text[0].custom_emoji_id == "5312445916005826522"
+    assert rich_button("refresh_health").text[0].custom_emoji_id == "6217268849507573473"
+    assert rich_button("add_host").style == "success"
+    assert rich_button("delete_bank").style == "danger"
+    assert rich_button("home").style == "link"
