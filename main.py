@@ -8,6 +8,7 @@ import signal
 
 import uvloop
 from telethon import TelegramClient, events
+from telethon.sessions import StringSession
 
 from config import Config
 from core.listener import Listener
@@ -20,14 +21,19 @@ from handlers.commands import Commands
 async def run(config, login):
     os.umask(0o077)
     config.state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    client = TelegramClient(str(config.state / "telegram"), config.api_id, config.api_hash,
-                            connection_retries=5, request_retries=0, flood_sleep_threshold=0,
-                            raise_last_call_error=True)
+
+    def make_client(session):
+        return TelegramClient(session, config.api_id, config.api_hash,
+                              connection_retries=5, request_retries=0, flood_sleep_threshold=0,
+                              raise_last_call_error=True)
+
     panel_token = os.environ.get("BOT_TOKEN") or os.environ.get("QUIZBOT_PANEL_TOKEN", "")
-    panel_task = None
+    client = None
+    panel_task = stop_task = runner = None
     log = EventLog((config.api_hash, panel_token))
     try:
         if login:
+            client = make_client(str(config.state / "telegram"))
             await client.start()
             print("Telegram session authenticated.")
             return
@@ -35,16 +41,39 @@ async def run(config, login):
             raise RuntimeError("Set BOT_TOKEN to enable the required control bot")
         from handlers.panel import run_panel
 
-        await client.connect()
-        if not await client.is_user_authorized():
+        mini_app_url = os.environ.get("MINI_APP_URL", "")
+        vault = None
+        owner = None
+        session = str(config.state / "telegram")
+        if mini_app_url:
+            from handlers.session_app import SessionImporter, SessionVault
+
+            owner = int(os.environ.get("MINI_APP_OWNER_ID", "0"))
+            key = os.environ.get("MINI_APP_SESSION_KEY", "")
+            if not 0 < owner < 2**52 or not key:
+                raise RuntimeError("Set MINI_APP_OWNER_ID and MINI_APP_SESSION_KEY")
+            vault = SessionVault(config.state, key)
+            if imported := vault.load():
+                session = StringSession(imported)
+        client = make_client(session)
+        try:
+            async with asyncio.timeout(15):
+                await client.connect()
+                account = await client.get_me()
+        except Exception as exc:
+            if not mini_app_url:
+                raise
+            account = None
+            log.event("session_unavailable", error_type=type(exc).__name__)
+        if account and (account.bot or (owner and account.id != owner)):
+            raise RuntimeError("The configured session does not belong to the Quizbot owner")
+        if not account and not owner:
             raise RuntimeError("Authenticate first with python main.py --login")
-        account = await client.get_me()
-        if account.bot:
-            raise RuntimeError("A Telegram user session is required")
+        owner = owner or account.id
         storage = Storage(config.state / "quizbot.sqlite3")
         banks = await asyncio.to_thread(BankManager, storage)
         listener = Listener(client, storage, banks, log, config.max_age)
-        commands = Commands(client, account.id, listener, banks, storage, log)
+        commands = Commands(client, owner, listener, banks, storage, log)
 
         async def on_group(event):
             if event.is_group:
@@ -53,16 +82,36 @@ async def run(config, login):
                 except Exception as exc:
                     log.event("event_error", error_type=type(exc).__name__)
 
-        client.add_event_handler(on_group, events.NewMessage())
-        client.add_event_handler(on_group, events.MessageEdited())
+        def attach(session_client):
+            session_client.add_event_handler(on_group, events.NewMessage())
+            session_client.add_event_handler(on_group, events.MessageEdited())
+
+        async def activate(candidate):
+            nonlocal client
+            listener.activate("stopped")
+            previous = client
+            attach(candidate)
+            client = commands.client = listener.client = candidate
+            try:
+                await previous.disconnect()
+            except Exception as exc:
+                log.event("old_session_disconnect_error", error_type=type(exc).__name__)
+
+        attach(client)
+        if vault:
+            importer = SessionImporter(panel_token, owner, mini_app_url, vault, make_client, activate)
+            runner = await importer.start(int(os.environ.get("MINI_APP_PORT", "8787")))
+
         loop = asyncio.get_running_loop()
+        stop = asyncio.Event()
         for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, lambda: asyncio.create_task(client.disconnect()))
+            loop.add_signal_handler(sig, stop.set)
         log.event("ready", mode="stopped")
-        manager_url = os.environ.get("QUIZBOT_MANAGER_URL") or f"tg://user?id={account.id}"
-        panel_task = asyncio.create_task(run_panel(panel_token, commands, manager_url))
-        disconnected = asyncio.ensure_future(client.disconnected)
-        done, _ = await asyncio.wait((panel_task, disconnected), return_when=asyncio.FIRST_COMPLETED)
+        manager_url = os.environ.get("QUIZBOT_MANAGER_URL") or f"tg://user?id={owner}"
+        panel_task = asyncio.create_task(run_panel(panel_token, commands, manager_url, mini_app_url))
+        stop_task = asyncio.create_task(stop.wait())
+        wait_for = (panel_task, stop_task) if vault else (panel_task, stop_task, client.disconnected)
+        done, _ = await asyncio.wait(wait_for, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()
     except Exception as exc:
@@ -71,10 +120,14 @@ async def run(config, login):
             log.event("service_action", detail=str(exc))
         raise SystemExit(1) from None
     finally:
-        if panel_task is not None and not panel_task.done():
-            panel_task.cancel()
-            await asyncio.gather(panel_task, return_exceptions=True)
-        await client.disconnect()
+        tasks = [task for task in (panel_task, stop_task) if task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if runner is not None:
+            await runner.cleanup()
+        if client is not None:
+            await client.disconnect()
         log.close()
 
 

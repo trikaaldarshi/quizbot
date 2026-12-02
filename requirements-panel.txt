@@ -2,3 +2,4 @@
 
 -r requirements.txt
 aiogram>=3.34,<4
+cryptography>=44,<49

@@ -23,6 +23,13 @@ class Commands:
             self.listener.activate("stopped")
             return "Monitoring stopped."
         if command == "/start":
+            try:
+                async with asyncio.timeout(5):
+                    account = await self.client.get_me()
+                if account is None or account.id != self.owner:
+                    raise ValueError("Unauthorized session")
+            except Exception:
+                return "Telegram session unavailable. Open Login & Session."
             if not argument:
                 self.listener.activate("preview")
                 return "Monitoring enabled. Matches appear in this private bot panel."

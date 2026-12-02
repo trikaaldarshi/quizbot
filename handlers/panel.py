@@ -21,6 +21,7 @@ from aiogram.types import (
     RichMessageButton,
     RichTextCustomEmoji,
     RichTextUrl,
+    WebAppInfo,
 )
 from telethon.tl.types import User
 
@@ -112,7 +113,7 @@ def rich_button(key):
     return RichMessageButton(text=text, style=style, callback_data=f"qb:{key}")
 
 
-def article(title, body="", actions=(), *, rows=(), contact=None, show_credit=False):
+def article(title, body="", actions=(), *, rows=(), contact=None, show_credit=False, session_url=None):
     blocks = [InputRichBlockSectionHeading(text=[emoji("🚀", "5866355487255039002"), " Quizbot"], size=1),
               InputRichBlockSectionHeading(text=title, size=2)]
     if show_credit:
@@ -127,6 +128,9 @@ def article(title, body="", actions=(), *, rows=(), contact=None, show_credit=Fa
         blocks.append(InputRichBlockTable(cells=cells, is_bordered=True, is_striped=True))
     for i in range(0, len(actions), 2):
         blocks.append(InputRichBlockButtons(buttons=[rich_button(key) for key in actions[i:i + 2]]))
+    if session_url:
+        blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(
+            text="Import Session", web_app=WebAppInfo(url=session_url), style="primary")]))
     if contact:
         blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(
             text="Contact Manager", url=contact, style="primary")]))
@@ -134,11 +138,12 @@ def article(title, body="", actions=(), *, rows=(), contact=None, show_credit=Fa
 
 
 class Panel:
-    def __init__(self, bot, commands, manager_url, *, user_id=None, has_access=None):
+    def __init__(self, bot, commands, manager_url, *, user_id=None, has_access=None, session_url=None):
         self.bot = bot
         self.commands = commands
         self.owner = commands.owner if user_id is None else user_id
         self.has_access = has_access
+        self.session_url = session_url
         self.manager_url = manager_url
         self.message_id = None
         self.input_mode = None
@@ -153,11 +158,14 @@ class Panel:
             and (self.has_access is None or self.has_access(self.owner))
         )
 
-    async def render(self, title="Control Panel", body="", actions=HOME, *, rows=()):
+    async def render(self, title="Control Panel", body="", actions=HOME, *, rows=(), session_url=None):
         self.showing_home = actions == HOME
         if self.showing_home and self.latest_preview:
             body = f"{body}\n\nLatest private preview\n{self.latest_preview}" if body else self.latest_preview
-        content = article(title, body, actions, rows=rows, show_credit=self.showing_home)
+        if self.showing_home:
+            session_url = self.session_url
+        content = article(title, body, actions, rows=rows, show_credit=self.showing_home,
+                          session_url=session_url)
         if self.message_id is not None:
             try:
                 await self.bot.edit_message_text(chat_id=self.owner, message_id=self.message_id,
@@ -240,10 +248,14 @@ class Panel:
         elif key in {"health", "refresh_health"}:
             await self.render("Health Check", actions=("refresh_health", "home"), rows=await self.health())
         elif key == "session":
-            await self.render("Login & Session",
-                              "This panel uses the Telethon session configured on the VPS. "
-                              "Health Check verifies that the session can reach Telegram.",
-                              ("health", "home"))
+            try:
+                async with asyncio.timeout(5):
+                    account = await self.commands.client.get_me()
+                connected = account is not None and account.id == self.commands.owner
+            except Exception:
+                connected = False
+            status = "Connected" if connected else "Session needs setup or is unavailable"
+            await self.render("Login & Session", status, ("health", "home"), session_url=self.session_url)
         elif key in {"format", "reset_format"}:
             listener = self.commands.listener
             if key == "reset_format":
@@ -344,12 +356,12 @@ class Panel:
 
 
 class PanelRouter:
-    def __init__(self, bot, commands, manager_url):
+    def __init__(self, bot, commands, manager_url, session_url=None):
         self.bot = bot
         self.commands = commands
         self.manager_url = manager_url
         self.sudo = commands.storage.sudo_users()
-        self.owner = Panel(bot, commands, manager_url)
+        self.owner = Panel(bot, commands, manager_url, session_url=session_url)
         self.operators = {}
 
     def panel_for(self, user_id):
@@ -398,9 +410,9 @@ class PanelRouter:
         await self.panel_for(callback.from_user.id).on_callback(callback)
 
 
-async def run_panel(token, commands, manager_url):
+async def run_panel(token, commands, manager_url, session_url=None):
     async with Bot(token) as bot:
-        router = PanelRouter(bot, commands, manager_url)
+        router = PanelRouter(bot, commands, manager_url, session_url)
         commands.listener.publish_preview = router.owner.publish_preview
         dispatcher = Dispatcher()
         dispatcher.message.register(router.message)
