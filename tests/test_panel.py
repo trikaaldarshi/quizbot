@@ -254,3 +254,23 @@ def test_start_always_sends_a_fresh_detailed_panel():
         assert any("Welcome to Quizbot" in str(getattr(block, "text", "")) for block in content.blocks)
 
     uvloop.run(scenario())
+
+
+def test_phone_number_processing_continues_if_message_delete_fails():
+    async def scenario():
+        bot = SimpleNamespace(delete_message=AsyncMock(side_effect=RuntimeError("delete failed")),
+                              send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=1)),
+                              edit_message_text=AsyncMock())
+        login = SimpleNamespace(begin=AsyncMock(return_value="Phone"),
+                                cancel=AsyncMock(), submit=AsyncMock(return_value="Code sent"), stage="code")
+        panel = Panel(bot, SimpleNamespace(owner=7), None, phone_login=login)
+        await panel.navigate("phone_login")
+        await panel.on_message(SimpleNamespace(
+            chat=SimpleNamespace(type="private", id=7),
+            from_user=SimpleNamespace(id=7), text="+919876543210", message_id=9))
+        login.submit.assert_awaited_once_with("+919876543210")
+        assert panel.input_mode == "phone_login"
+        content = bot.edit_message_text.await_args.kwargs["rich_message"]
+        assert "Delete it manually" in str(content)
+
+    uvloop.run(scenario())

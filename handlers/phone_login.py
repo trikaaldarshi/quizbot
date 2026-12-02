@@ -103,9 +103,22 @@ class PhoneLogin:
             self.client = self.factory(StringSession())
             await self.client.connect()
             sent = await self.client.send_code_request(phone)
-            self.phone, self.code_hash = phone, sent.phone_code_hash
+            code_hash = getattr(sent, "phone_code_hash", None)
+            if not isinstance(code_hash, str) or not code_hash:
+                await self.clear()
+                return "Telegram did not issue an OTP challenge. Restart login."
+            self.phone, self.code_hash = phone, code_hash
             self.stage = "code"
-            return "Send the Telegram code with spaces, for example 1 2 3 4 5."
+            delivery = type(getattr(sent, "type", None)).__name__
+            locations = {
+                "SentCodeTypeApp": "Check the Telegram service chat in your already logged-in app.",
+                "SentCodeTypeSms": "Check your SMS messages.",
+                "SentCodeTypeCall": "Telegram will deliver the code by phone call.",
+                "SentCodeTypeFlashCall": "Follow Telegram's flash-call verification instructions.",
+                "SentCodeTypeEmailCode": "Check the email address associated with Telegram.",
+            }
+            hint = locations.get(delivery, "Check the delivery channel indicated by Telegram.")
+            return f"Telegram issued a login code. {hint} Send it here as 1 2 3 4 5."
         if self.stage == "code":
             code = re.sub(r"\s", "", value)
             if not re.fullmatch(r"[0-9]{5,8}", code):

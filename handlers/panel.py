@@ -304,15 +304,19 @@ class Panel:
                 return
             mode = self.input_mode
             if mode == "phone_login" and message.text not in {"/start", "/help", "/cancel"}:
+                deletion_failed = False
                 try:
                     await self.bot.delete_message(chat_id=message.chat.id, message_id=message.message_id)
                 except Exception:
-                    await self.phone_login.cancel()
-                    self.input_mode = None
-                    await self.render("Login stopped", "Message deletion failed. Delete your input manually.", ("session", "home"))
-                    return
-                await self.render("Login by Phone", "Contacting Telegram… Please wait.", ("cancel",))
+                    deletion_failed = True
+                # A cosmetic progress edit must not prevent the Telegram request.
+                try:
+                    await self.render("Login by Phone", "Contacting Telegram… Please wait.", ("cancel",))
+                except TelegramBadRequest:
+                    pass
                 result = await self.phone_login.submit(message.text or "")
+                if deletion_failed:
+                    result += "\nYour input message could not be deleted. Delete it manually."
                 if self.phone_login.stage is None:
                     self.input_mode = None
                 await self.render("Login by Phone", result,

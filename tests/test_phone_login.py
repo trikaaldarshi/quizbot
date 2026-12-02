@@ -92,3 +92,25 @@ def test_send_code_failure_displays_safe_diagnostic():
         client.disconnect.assert_awaited_once()
 
     uvloop.run(scenario())
+
+
+def test_number_requests_code_and_explains_telegram_app_delivery():
+    from telethon.tl.types.auth import SentCode
+    from telethon.tl.types.auth import SentCodeTypeApp
+
+    async def scenario():
+        client = SimpleNamespace(
+            connect=AsyncMock(), disconnect=AsyncMock(),
+            send_code_request=AsyncMock(return_value=SentCode(
+                type=SentCodeTypeApp(length=5), phone_code_hash="challenge")),
+        )
+        login = PhoneLogin(7, lambda session: client, Mock(), AsyncMock())
+        await login.begin()
+        result = await login.submit("+91 98765 43210")
+        assert login.stage == "code"
+        assert login.code_hash == "challenge"
+        assert "Telegram service chat" in result
+        client.send_code_request.assert_awaited_once_with("+919876543210")
+        await login.cancel()
+
+    uvloop.run(scenario())
