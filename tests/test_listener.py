@@ -120,10 +120,25 @@ def test_numbered_question_prefixes(tmp_path):
     async def scenario():
         listener, client = setup_listener(tmp_path)
         listener.activate("reply", -100)
-        valid = ("Q:", "Q1:", "Q2:", "Q3:", "Q4:", "q5:")
-        invalid = ("Q0:", "Q6:", "Q10:", "Q01:", "Announcement Q3:")
+        valid = ("Q:", "Q1:", "Q2:", "Q3:", "Q4:", "q5:", "Q6:", "Q42:")
+        invalid = ("Q0:", "Q01:", "Announcement Q3:", "Question 3:")
         for number, prefix in enumerate((*valid, *invalid), start=1):
             await listener.handle(event(number, text=f"{prefix} What is the prize?"))
-        assert [call.kwargs["reply_to"] for call in client.send_message.await_args_list] == list(range(1, 7))
+        assert [call.kwargs["reply_to"] for call in client.send_message.await_args_list] == list(range(1, len(valid) + 1))
+
+    asyncio.run(scenario())
+
+
+def test_custom_question_format_applies_and_survives_restart(tmp_path):
+    async def scenario():
+        listener, client = setup_listener(tmp_path)
+        listener.activate("reply", -100)
+        listener.set_question_format("Ques {n}: | Question: | Quiz.")
+        for number, prefix in enumerate(("Ques 78:", "Question:", "QUIZ.", "Q3:", "Quiz!"), 1):
+            await listener.handle(event(number, text=f"{prefix} What is the prize?"))
+        assert [call.kwargs["reply_to"] for call in client.send_message.await_args_list] == [1, 2, 3]
+        restarted = Listener(client, listener.storage, listener.banks, Mock(), 30)
+        assert restarted.question_format == "Ques {n}: | Question: | Quiz."
+        assert restarted.question_pattern.match("ques 999: What is the prize?")[1] == "What is the prize?"
 
     asyncio.run(scenario())

@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS entries (
 );
 CREATE INDEX IF NOT EXISTS entries_bank ON entries(bank_id);
 CREATE TABLE IF NOT EXISTS sudo_users (user_id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS question_format (
+    id INTEGER PRIMARY KEY CHECK (id=1), templates TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS active_context (
     id INTEGER PRIMARY KEY CHECK (id=1), category TEXT NOT NULL, event_version TEXT NOT NULL
 );
@@ -64,6 +67,18 @@ class Storage:
             statement = ("INSERT OR IGNORE INTO sudo_users VALUES (?)" if enabled
                          else "DELETE FROM sudo_users WHERE user_id=?")
             return db.execute(statement, (user_id,)).rowcount == 1
+
+    def get_question_format(self):
+        with self.connect() as db:
+            row = db.execute("SELECT templates FROM question_format WHERE id=1").fetchone()
+        return row[0] if row else None
+
+    def save_question_format(self, templates):
+        with self.connect() as db:
+            db.execute("""
+                INSERT INTO question_format VALUES (1,?)
+                ON CONFLICT(id) DO UPDATE SET templates=excluded.templates
+                """, (templates,))
 
     def get_context(self):
         with self.connect() as db:

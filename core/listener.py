@@ -7,7 +7,30 @@ from datetime import UTC, datetime
 
 from telethon.errors import FloodWaitError
 
-QUESTION = re.compile(r"^\s*q[1-5]?:\s*(.+)$", re.IGNORECASE | re.DOTALL)
+DEFAULT_QUESTION_FORMAT = "Q{n}: | Q:"
+
+
+def compile_question_format(value):
+    templates = [part.strip() for part in value.split("|")]
+    if len(value) > 300 or not 1 <= len(templates) <= 10:
+        raise ValueError("Enter up to 10 short question prefixes.")
+    patterns = []
+    for template in sorted(templates, key=len, reverse=True):
+        literal = template.replace("{n}", "")
+        if (template.count("{n}") > 1 or any(char in literal for char in "{}\r\n")
+                or not any(char.isalpha() for char in literal)):
+            raise ValueError("Use literal text and at most one {n} per prefix.")
+        before, marker, after = template.partition("{n}")
+        pattern = re.escape(before)
+        if marker:
+            pattern += "[1-9][0-9]*" + re.escape(after)
+        if template[-1].isalnum() or template.endswith("{n}"):
+            pattern += r"(?=\s)"
+        patterns.append(pattern)
+    return " | ".join(templates), re.compile(
+        r"^\s*(?:" + "|".join(patterns) + r")\s*(.+)$", re.IGNORECASE | re.DOTALL
+    )
+
 
 
 class Listener:
@@ -17,6 +40,9 @@ class Listener:
         self.banks = banks
         self.log = log
         self.max_age = max_age
+        self.question_format, self.question_pattern = compile_question_format(
+            storage.get_question_format() or DEFAULT_QUESTION_FORMAT
+        )
         self.publish_preview = None
         self.hosts = storage.hosts()
         self.context = storage.get_context()
@@ -30,6 +56,12 @@ class Listener:
 
     def activate(self, mode, group=None):
         self.mode, self.reply_group = mode, group
+        self.generation += 1
+
+    def set_question_format(self, value):
+        templates, pattern = compile_question_format(value)
+        self.storage.save_question_format(templates)
+        self.question_format, self.question_pattern = templates, pattern
         self.generation += 1
 
     def allowed(self, event, generation):
@@ -47,7 +79,7 @@ class Listener:
         if not self.allowed(event, generation):
             return
         # Record non-question edits too, so they can invalidate a pending revision.
-        prefix = QUESTION.match(event.raw_text or "")
+        prefix = self.question_pattern.match(event.raw_text or "")
         revision = int((event.edit_date or event.date).timestamp())
         if event.edit_date:
             revision = max(revision, int(event.date.timestamp())) + 1

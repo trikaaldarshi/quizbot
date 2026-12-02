@@ -6,12 +6,12 @@
 
 # Quizbot
 
-**A self-hosted Telegram quiz engine that answers from your own CSV banks.** It listens for `Q:` and `Q1:` through `Q5:` messages from approved hosts, resolves them against local data, and previews answers in the owner's private bot panel.
+**A self-hosted Telegram quiz engine that answers from your own CSV banks.** It listens for quiz messages starting with `Q:` or numbered prefixes such as `Q1:` from approved hosts, resolves them against local data, and previews answers in the owner's private bot panel.
 
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
-![Python test suite](https://img.shields.io/badge/pytest-40%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-42%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
 [Roadmap](#roadmap) · [Flow](#message-flow) · [Install on Ubuntu](#install-on-ubuntu) · [Import CSV banks](#import-csv-banks) · [Controls](#bot-controls) · [Benchmarks](#benchmarks)
 
@@ -92,9 +92,12 @@ Send `/start` in the private bot chat to open the control panel. The panel updat
 | **Start Preview** / **Emergency Stop** | Start private monitoring or stop it |
 | **Groups** / **Quiz Hosts** | Configure groups and authorized hosts by username or user ID |
 | **Upload CSV** / **Question Banks** | Import a document, add manual Q&A, or manage banks and entries |
+| **Question Format** | View, change, or reset the prefixes recognized in group messages |
 | **Event Context** / **Test Question** | Configure the event and verify answers privately |
 | **Login & Session** / **Health Check** | Check the Telethon session and service health |
 | **Status & Logs** / **Help** | Inspect monitoring mode, recent logs, and Telegram RPC latency |
+
+Use **Question Format → Change Format** to set a literal prefix. Enter `Ques {n}: | Question:` to accept both `Ques 12:` and `Question:`. The `{n}` placeholder matches any positive question number. Changes apply to all monitored groups immediately and survive restarts. **Reset Default** restores `Q{n}: | Q:`.
 
 Use **Groups → Enable Group Replies** only with organizer authorization. Saved Messages commands have been retired.
 The owner can grant operator access with `/addsudo USER_ID` and revoke it with `/rmsudo USER_ID` in the private bot chat. Sudo users open their own control panel with `/start`. Private quiz previews go to the owner.
@@ -115,7 +118,7 @@ The full-match rows measure local normalization and matching. Telegram delivery 
 
 ## Run the tests
 
-The latest run passed all 40 tests. Reproduce the tests and benchmark from the repository root.
+The latest run passed all 42 tests. Reproduce the tests and benchmark from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -146,7 +149,7 @@ On the first startup with event context support, SQLite adds the context table. 
 ## Troubleshooting
 
 - If authentication fails, stop the service and rerun the interactive login command. Use only one process with the session at a time.
-- If previews are missing, check **Status & Logs**, **Quiz Hosts**, and **Test Question**. The host must post as their own user ID and start the message with `Q:` or `Q1:` through `Q5:`. Questions older than `QUIZBOT_MAX_AGE` seconds are skipped.
+- If previews are missing, check **Status & Logs**, **Quiz Hosts**, and **Test Question**. The host must post as their own user ID and start the message with a prefix shown under **Question Format**. Questions older than `QUIZBOT_MAX_AGE` seconds are skipped.
 - If a question is ambiguous, use **Test Question** to see the conflicting entry IDs and correct the bank. If nothing matches, add the verified wording as a question or alias.
 - Use `journalctl -u quiz_engine` for service and Telegram errors. Activity logs may include private question and answer text.
 

@@ -24,6 +24,7 @@ from aiogram.types import (
 )
 from telethon.tl.types import User
 
+from core.listener import DEFAULT_QUESTION_FORMAT
 from handlers.csv_import import parse_csv
 
 MENU = {
@@ -39,13 +40,14 @@ MENU = {
     "status": ("Status & Logs", "📊", "5870930636742595124", "primary"),
     "help": ("Help", "ℹ️", "6215374700210561803", "primary"),
     "health": ("Health Check", "💚", "6201713259645507075", "primary"),
+    "format": ("Question Format", "⚙", "6215316464748995732", "primary"),
     "home": ("Back", "◀️", "5877629862306385808", "link"),
     "confirm": ("Confirm", "✅", "5357069174512303778", "success"),
     "cancel": ("Cancel", "✖️", "5974083768233760323", "danger"),
 }
 HOME = (
     "preview", "stop", "hosts", "groups", "csv", "banks", "context",
-    "test", "session", "status", "help", "health",
+    "test", "session", "status", "format", "health", "help",
 )
 ACTION_STYLES = {
     "add_host": ("➕", "6215170388616291021", "success"),
@@ -55,6 +57,8 @@ ACTION_STYLES = {
     "reply": ("▶️", "6102907657260114249", "primary"),
     "delete_bank": (None, None, "danger"),
     "delete_answer": (None, None, "danger"),
+    "set_format": ("✏️", "6086830628303545708", "primary"),
+    "reset_format": ("🔄", "6217268849507573473", "primary"),
     "set_context": ("✏️", "6086830628303545708", "primary"),
     "clear_context": ("🔄", "6217268849507573473", "primary"),
     "logs": ("📋", "5312445916005826522", "primary"),
@@ -63,7 +67,7 @@ ACTION_STYLES = {
 }
 ACTION_LABELS = {
     "clear_context": "Clear Context", "logs": "Recent Logs", "ping": "Telegram Ping",
-    "refresh_health": "Run Check",
+    "refresh_health": "Run Check", "reset_format": "Reset Default",
 }
 ACTIONS = {
     "add_host": ("Add Host", "Send GROUP_ID followed by @username or USER_ID."),
@@ -73,6 +77,9 @@ ACTIONS = {
     "add_answer": ("Add Q&A", "Send Q: question and A: answer on separate lines."),
     "delete_bank": ("Delete Bank", "Send BANK_ID."),
     "delete_answer": ("Delete Answer", "Send ENTRY_ID. Test Question displays entry IDs."),
+    "set_format": ("Change Format", "Send the prefix as it appears in the group. "
+                   "Use {n} for the question number. Separate alternatives with |. "
+                   "Example: Ques {n}: | Question:"),
     "set_context": ("Set Context", "Send CATEGORY followed by EVENT_VERSION."),
 }
 SCREENS = {
@@ -237,6 +244,12 @@ class Panel:
                               "This panel uses the Telethon session configured on the VPS. "
                               "Health Check verifies that the session can reach Telegram.",
                               ("health", "home"))
+        elif key in {"format", "reset_format"}:
+            listener = self.commands.listener
+            if key == "reset_format":
+                listener.set_question_format(DEFAULT_QUESTION_FORMAT)
+            await self.render("Question Format", f"Active: {listener.question_format}",
+                              ("set_format", "reset_format", "home"))
         elif key == "clear_context":
             await self.render("Event Context", await self.execute("/context", "clear"), ("context", "home"))
         elif key in ACTIONS or key in {"csv", "test"}:
@@ -295,6 +308,10 @@ class Panel:
         ))
 
     async def submit(self, mode, argument):
+        if mode == "set_format":
+            self.commands.listener.set_question_format(argument)
+            await self.navigate("format")
+            return
         if mode == "add_host":
             group, host = argument.split()
             if host.startswith("@"):

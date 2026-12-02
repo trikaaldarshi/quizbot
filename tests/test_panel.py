@@ -153,3 +153,22 @@ def test_sudo_grant_revoke_and_persistence(tmp_path):
         assert not panel.has_access(8)
 
     uvloop.run(scenario())
+
+
+def test_question_format_panel_edit_and_reset():
+    from core.listener import DEFAULT_QUESTION_FORMAT
+
+    async def scenario():
+        bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=1)),
+                              edit_message_text=AsyncMock())
+        listener = SimpleNamespace(question_format=DEFAULT_QUESTION_FORMAT, set_question_format=Mock())
+        panel = Panel(bot, SimpleNamespace(owner=7, listener=listener), None)
+        await panel.navigate("set_format")
+        assert panel.input_mode == "set_format"
+        await panel.submit("set_format", "Question {n}:")
+        listener.set_question_format.assert_called_once_with("Question {n}:")
+        assert panel.input_mode is None
+        await panel.navigate("reset_format")
+        listener.set_question_format.assert_called_with(DEFAULT_QUESTION_FORMAT)
+
+    uvloop.run(scenario())
