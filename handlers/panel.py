@@ -37,6 +37,7 @@ MENU = {
     "banks": ("Question Banks", "🔎", "5818687127000452892", "primary"),
     "context": ("Event Context", "🔄", "6215242857599477683", "primary"),
     "test": ("Test Question", "👀", "6215345988354187078", "primary"),
+    "phone_login": ("Login by Phone", "📸", "6217445123555336373", "primary"),
     "session": ("Login & Session", "📸", "6217445123555336373", "primary"),
     "status": ("Status & Logs", "📊", "5870930636742595124", "primary"),
     "help": ("Help", "ℹ️", "6215374700210561803", "primary"),
@@ -138,12 +139,13 @@ def article(title, body="", actions=(), *, rows=(), contact=None, show_credit=Fa
 
 
 class Panel:
-    def __init__(self, bot, commands, manager_url, *, user_id=None, has_access=None, session_url=None):
+    def __init__(self, bot, commands, manager_url, *, user_id=None, has_access=None, session_url=None, phone_login=None):
         self.bot = bot
         self.commands = commands
         self.owner = commands.owner if user_id is None else user_id
         self.has_access = has_access
         self.session_url = session_url
+        self.phone_login = phone_login
         self.manager_url = manager_url
         self.message_id = None
         self.input_mode = None
@@ -231,6 +233,8 @@ class Panel:
                 await self.render("Action unavailable", "Check Health Check or try again.", ("health", "home"))
 
     async def navigate(self, key):
+        if self.phone_login and self.input_mode == "phone_login":
+            await self.phone_login.cancel()
         previous = self.pending
         self.pending = None
         self.input_mode = None
@@ -247,6 +251,9 @@ class Panel:
             await self.render(title, await self.execute(command), (*actions, "home"))
         elif key in {"health", "refresh_health"}:
             await self.render("Health Check", actions=("refresh_health", "home"), rows=await self.health())
+        elif key == "phone_login" and self.phone_login:
+            self.input_mode = "phone_login"
+            await self.render("Login by Phone", await self.phone_login.begin(), ("cancel",))
         elif key == "session":
             try:
                 async with asyncio.timeout(5):
@@ -255,7 +262,8 @@ class Panel:
             except Exception:
                 connected = False
             status = "Connected" if connected else "Session needs setup or is unavailable"
-            await self.render("Login & Session", status, ("health", "home"), session_url=self.session_url)
+            actions = ("phone_login", "health", "home") if self.phone_login else ("health", "home")
+            await self.render("Login & Session", status, actions, session_url=self.session_url)
         elif key in {"format", "reset_format"}:
             listener = self.commands.listener
             if key == "reset_format":
@@ -288,6 +296,23 @@ class Panel:
             if not self.authorized(message.chat, message.from_user):
                 return
             mode = self.input_mode
+            if mode == "phone_login" and message.text not in {"/start", "/help", "/cancel"}:
+                try:
+                    await self.bot.delete_message(chat_id=message.chat.id, message_id=message.message_id)
+                except Exception:
+                    await self.phone_login.cancel()
+                    self.input_mode = None
+                    await self.render("Login stopped", "Message deletion failed. Delete your input manually.", ("session", "home"))
+                    return
+                result = await self.phone_login.submit(message.text or "")
+                if self.phone_login.stage is None:
+                    self.input_mode = None
+                await self.render("Login by Phone", result,
+                                  ("cancel",) if self.input_mode else ("session", "home"))
+                return
+            if mode == "phone_login" and message.text == "/cancel":
+                await self.navigate("cancel")
+                return
             if message.text in {"/start", "/help"} or mode is None:
                 if message.text in {"/start", "/help"}:
                     await self.navigate("help" if message.text == "/help" else "home")
@@ -356,12 +381,12 @@ class Panel:
 
 
 class PanelRouter:
-    def __init__(self, bot, commands, manager_url, session_url=None):
+    def __init__(self, bot, commands, manager_url, session_url=None, phone_login=None):
         self.bot = bot
         self.commands = commands
         self.manager_url = manager_url
         self.sudo = commands.storage.sudo_users()
-        self.owner = Panel(bot, commands, manager_url, session_url=session_url)
+        self.owner = Panel(bot, commands, manager_url, session_url=session_url, phone_login=phone_login)
         self.operators = {}
 
     def panel_for(self, user_id):
@@ -410,9 +435,9 @@ class PanelRouter:
         await self.panel_for(callback.from_user.id).on_callback(callback)
 
 
-async def run_panel(token, commands, manager_url, session_url=None):
+async def run_panel(token, commands, manager_url, session_url=None, phone_login=None):
     async with Bot(token) as bot:
-        router = PanelRouter(bot, commands, manager_url, session_url)
+        router = PanelRouter(bot, commands, manager_url, session_url, phone_login)
         commands.listener.publish_preview = router.owner.publish_preview
         dispatcher = Dispatcher()
         dispatcher.message.register(router.message)

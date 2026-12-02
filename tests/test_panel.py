@@ -185,3 +185,27 @@ def test_session_import_button_is_owner_only():
     buttons = [button for block in content.blocks if isinstance(block, InputRichBlockButtons)
                for button in block.buttons]
     assert buttons[-1].web_app.url == router.owner.session_url
+
+
+def test_owner_phone_input_deleted_before_submission():
+    async def scenario():
+        bot = SimpleNamespace(delete_message=AsyncMock(),
+                              send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=1)))
+        login = SimpleNamespace(begin=AsyncMock(return_value="Phone"),
+                                cancel=AsyncMock(), submit=AsyncMock(return_value="Code"), stage="code")
+        panel = Panel(bot, SimpleNamespace(owner=7), None, phone_login=login)
+        await panel.navigate("phone_login")
+        message = SimpleNamespace(chat=SimpleNamespace(type="private", id=8),
+                                  from_user=SimpleNamespace(id=8), text="1 2 3 4 5", message_id=9)
+        await panel.on_message(message)
+        login.submit.assert_not_awaited()
+        message.chat.id = message.from_user.id = 7
+        bot.edit_message_text = AsyncMock()
+        async def submit(value):
+            bot.delete_message.assert_awaited_once_with(chat_id=7, message_id=9)
+            return "Code accepted"
+        login.submit.side_effect = submit
+        await panel.on_message(message)
+        login.submit.assert_awaited_once_with("1 2 3 4 5")
+
+    uvloop.run(scenario())

@@ -11,7 +11,7 @@
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
-![Python test suite](https://img.shields.io/badge/pytest-46%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-49%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
 [Roadmap](#roadmap) · [Flow](#message-flow) · [Install on Ubuntu](#install-on-ubuntu) · [Import CSV banks](#import-csv-banks) · [Controls](#bot-controls) · [Benchmarks](#benchmarks)
 
@@ -19,7 +19,7 @@
 
 | Step | What to do | How to verify it |
 | --- | --- | --- |
-| 🛠️ Deploy | Install Quizbot on Ubuntu, configure the environment, and authenticate the Telethon session. | The `quiz_engine` service is active. |
+| 🛠️ Deploy | Install Quizbot on Ubuntu, configure the environment, and set OWNER_ID for the first bot login. | The `quiz_engine` service is active. |
 | 📋 Prepare | Import a reviewed CSV bank. Set an event context if you use multiple editions. | **Question Banks** lists your bank and **Test Question** returns the expected answer. |
 | 👥 Configure | Add the group ID and authorize the quiz host by numeric ID. Use the Aiogram panel to resolve a host's username. | **Quiz Hosts** lists the host under the correct group. |
 | 👀 Preview | Tap **Start Preview** in the panel. Have the host send a fresh question, such as `Q3: What is the prize?`. | The latest match appears on the panel home screen. |
@@ -64,10 +64,9 @@ sudo install -m 0600 /opt/quizbot/.env.example /etc/quizbot.env
 sudoedit /etc/quizbot.env
 ```
 
-Get your Telegram API ID and hash from [my.telegram.org](https://my.telegram.org). Set `API_ID` and `API_HASH` in `/etc/quizbot.env` and use the default service state directory. Set `BOT_TOKEN` using a token from BotFather. Keep this file and the session directory private. Authenticate interactively with the phone number, Telegram login code, and two-step password if enabled. Run login while the service is stopped.
+Get your Telegram API ID and hash from [my.telegram.org](https://my.telegram.org). Set `API_ID` and `API_HASH` in `/etc/quizbot.env` and use the default service state directory. Set `BOT_TOKEN` using a token from BotFather. For the first login, also set OWNER_ID to your numeric Telegram user ID. Keep this file and the session directory private. Start the service and open Login & Session in the bot.
 
 ```sh
-sudo bash -c 'set -a; source /etc/quizbot.env; set +a; exec runuser -u quizbot -- env QUIZBOT_STATE=/var/lib/quizbot /opt/quizbot/.venv/bin/python /opt/quizbot/main.py --login'
 sudo install -m 0644 /opt/quizbot/deployment/quiz_engine.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now quiz_engine
@@ -118,7 +117,7 @@ The full-match rows measure local normalization and matching. Telegram delivery 
 
 ## Run the tests
 
-The latest run passed all 46 tests. Reproduce the tests and benchmark from the repository root.
+The latest run passed all 49 tests. Reproduce the tests and benchmark from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -148,7 +147,7 @@ sudo systemctl status quiz_engine
 On the first startup with event context support, SQLite adds the context table. The service reuses its existing Telegram session and banks under `/var/lib/quizbot`. Check **Status & Logs** and tap **Start Preview** to resume private previews.
 ## Troubleshooting
 
-- If authentication fails, stop the service and rerun the interactive login command. Use only one process with the session at a time.
+- If authentication fails, open Login & Session and restart Login by Phone. Use only one process with the session at a time.
 - If previews are missing, check **Status & Logs**, **Quiz Hosts**, and **Test Question**. The host must post as their own user ID and start the message with a prefix shown under **Question Format**. Questions older than `QUIZBOT_MAX_AGE` seconds are skipped.
 - If a question is ambiguous, use **Test Question** to see the conflicting entry IDs and correct the bank. If nothing matches, add the verified wording as a question or alias.
 - Use `journalctl -u quiz_engine` for service and Telegram errors. Activity logs may include private question and answer text.
@@ -168,3 +167,11 @@ Use the same VPS for the owner-only Mini App. Install the current `requirements-
 Reverse proxy `/session/` and its child routes to `http://127.0.0.1:8787` without rewriting the path. The local port can be changed with `MINI_APP_PORT`. Use TLS, and keep request body logging disabled for this route. Restart the service after configuring the URL and key.
 
 Open the owner's private bot panel and tap **Import Session** on the home screen or under **Login & Session**. Paste an existing Telethon session string into the masked form. The server verifies the Telegram Mini App identity, verifies that the session belongs to the same owner, and stores an encrypted copy. After a successful import, reopen **Login & Session** to check the connection and select a monitoring mode. The Mini App remains available when the Telethon session is unavailable. Session import requires a session string that is already valid in Telegram.
+
+## Phone login in the bot
+
+For a fresh installation, set `OWNER_ID` to your numeric Telegram user ID alongside `BOT_TOKEN`, `API_ID`, and `API_HASH`. This identifies the owner before a Telethon session exists. Existing installations derive the owner from their saved session.
+
+Open the private bot chat, send `/start`, then choose **Login & Session → Login by Phone**. Send your phone number with country code, the Telegram code as `1 2 3 4 5`, and your 2FA password if prompted. The bot attempts to delete each input before processing it. The attempt expires after five minutes and can be cancelled from the panel.
+
+Successful login saves an encrypted session on the VPS and returns monitoring to the stopped state. The encryption key is stored with restrictive permissions in `session.key`; retain it with the encrypted session across restarts. Codes and passwords are held only while processing the attempt. Bot conversations are cloud chats, so deletion and encryption on the VPS do not provide end-to-end protection for submitted messages. Only the configured owner can use phone login; sudo operators have no login access.

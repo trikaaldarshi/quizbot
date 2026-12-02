@@ -29,7 +29,7 @@ async def run(config, login):
 
     panel_token = os.environ.get("BOT_TOKEN") or os.environ.get("QUIZBOT_PANEL_TOKEN", "")
     client = None
-    panel_task = stop_task = runner = None
+    panel_task = stop_task = runner = phone_login = None
     log = EventLog((config.api_hash, panel_token))
     try:
         if login:
@@ -43,15 +43,26 @@ async def run(config, login):
 
         mini_app_url = os.environ.get("MINI_APP_URL", "")
         vault = None
-        owner = None
+        owner_path = config.state / "owner.id"
+        owner = int(os.environ.get("OWNER_ID") or os.environ.get("MINI_APP_OWNER_ID", "0")) or None
+        if owner is None and owner_path.exists():
+            owner = int(owner_path.read_text())
         session = str(config.state / "telegram")
-        if mini_app_url:
+        if mini_app_url or owner:
             from handlers.session_app import SessionImporter, SessionVault
 
-            owner = int(os.environ.get("MINI_APP_OWNER_ID", "0"))
             key = os.environ.get("MINI_APP_SESSION_KEY", "")
-            if not 0 < owner < 2**52 or not key:
-                raise RuntimeError("Set MINI_APP_OWNER_ID and MINI_APP_SESSION_KEY")
+            if not key:
+                from cryptography.fernet import Fernet
+
+                key_path = config.state / "session.key"
+                if not key_path.exists():
+                    descriptor = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(descriptor, "wb") as file:
+                        file.write(Fernet.generate_key())
+                key = key_path.read_bytes()
+            if owner is None or not 0 < owner < 2**52:
+                raise RuntimeError("Set OWNER_ID to your numeric Telegram user ID")
             vault = SessionVault(config.state, key)
             if imported := vault.load():
                 session = StringSession(imported)
@@ -61,15 +72,26 @@ async def run(config, login):
                 await client.connect()
                 account = await client.get_me()
         except Exception as exc:
-            if not mini_app_url:
+            if not owner:
                 raise
             account = None
             log.event("session_unavailable", error_type=type(exc).__name__)
         if account and (account.bot or (owner and account.id != owner)):
             raise RuntimeError("The configured session does not belong to the Quizbot owner")
         if not account and not owner:
-            raise RuntimeError("Authenticate first with python main.py --login")
+            raise RuntimeError("Set OWNER_ID to your numeric Telegram ID for first-time bot login")
         owner = owner or account.id
+        if vault is None:
+            from cryptography.fernet import Fernet
+            from handlers.session_app import SessionVault
+
+            key_path = config.state / "session.key"
+            if not key_path.exists():
+                descriptor = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(descriptor, "wb") as file:
+                    file.write(Fernet.generate_key())
+            vault = SessionVault(config.state, key_path.read_bytes())
+        owner_path.write_text(str(owner))
         storage = Storage(config.state / "quizbot.sqlite3")
         banks = await asyncio.to_thread(BankManager, storage)
         listener = Listener(client, storage, banks, log, config.max_age)
@@ -98,17 +120,20 @@ async def run(config, login):
                 log.event("old_session_disconnect_error", error_type=type(exc).__name__)
 
         attach(client)
-        if vault:
+        if mini_app_url:
             importer = SessionImporter(panel_token, owner, mini_app_url, vault, make_client, activate)
             runner = await importer.start(int(os.environ.get("MINI_APP_PORT", "8787")))
 
+        from handlers.phone_login import PhoneLogin
+
+        phone_login = PhoneLogin(owner, make_client, vault, activate)
         loop = asyncio.get_running_loop()
         stop = asyncio.Event()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
         log.event("ready", mode="stopped")
         manager_url = os.environ.get("QUIZBOT_MANAGER_URL") or f"tg://user?id={owner}"
-        panel_task = asyncio.create_task(run_panel(panel_token, commands, manager_url, mini_app_url))
+        panel_task = asyncio.create_task(run_panel(panel_token, commands, manager_url, mini_app_url, phone_login))
         stop_task = asyncio.create_task(stop.wait())
         wait_for = (panel_task, stop_task) if vault else (panel_task, stop_task, client.disconnected)
         done, _ = await asyncio.wait(wait_for, return_when=asyncio.FIRST_COMPLETED)
@@ -124,6 +149,8 @@ async def run(config, login):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if phone_login is not None:
+            await phone_login.cancel()
         if runner is not None:
             await runner.cleanup()
         if client is not None:
