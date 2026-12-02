@@ -1,34 +1,16 @@
 # Created by @shuklaji
 
 import asyncio
-import csv
-from pathlib import PurePath
 from time import perf_counter_ns
 
 from telethon import functions
 
 from core.normalizer import normalize
-from handlers.csv_import import parse_csv, parse_manual
+from handlers.csv_import import parse_manual
 
-HELP = """Saved Messages commands
-/addcsv (caption on a UTF-8 CSV document)
-/addans (followed by Q: and A: lines)
-/listcsv
-/delcsv BANK_ID
-/delans ENTRY_ID (shown by /test)
-/setgroup NEGATIVE_GROUP_ID
-/addadmin GROUP_ID USER_ID
-/deladmin GROUP_ID USER_ID
-/admins
-/start (private previews)
-/start reply GROUP_ID (organizer authorization required)
-/stop
-/test QUESTION
-/status
-/context [CATEGORY EVENT_VERSION | clear]
-/ping
-/logs
-/help"""
+HELP = """Use Upload CSV to import a bank, Groups and Quiz Hosts to configure monitoring,
+and Test Question to verify answers. Start Preview shows matches in this private panel.
+Use Emergency Stop to pause. Group replies require organizer authorization."""
 
 
 class Commands:
@@ -36,55 +18,23 @@ class Commands:
         self.client, self.owner, self.listener = client, owner, listener
         self.banks, self.storage, self.log = banks, storage, log
 
-    async def handle(self, event):
-        if event.chat_id != self.owner or event.sender_id != self.owner or not event.out:
-            return
-        text = (event.raw_text or "").strip()
-        parts = text.split(maxsplit=1)
-        if not parts or not parts[0].startswith("/"):
-            return
-        command = parts[0].casefold()
-        argument = parts[1] if len(parts) > 1 else ""
-        try:
-            response = await self.execute(command, argument, event)
-        except (ValueError, csv.Error) as exc:
-            self.log.event("command_input_error", command=command, error_type=type(exc).__name__)
-            response = str(exc)
-        except Exception as exc:
-            self.log.event("command_error", command=command, error_type=type(exc).__name__)
-            response = "Command failed. Check /logs."
-        for offset in range(0, len(response), 4000):
-            try:
-                await self.client.send_message("me", response[offset:offset + 4000], parse_mode=None)
-            except Exception as exc:
-                self.log.event("command_response_error", error_type=type(exc).__name__)
-                break
-
-    async def execute(self, command, argument, event):
+    async def execute(self, command, argument):
         if command == "/stop":
             self.listener.activate("stopped")
             return "Monitoring stopped."
         if command == "/start":
             if not argument:
                 self.listener.activate("preview")
-                return "Monitoring enabled. Answers go to Saved Messages."
+                return "Monitoring enabled. Matches appear in this private bot panel."
             mode, group = argument.split()
             group = int(group)
             if mode != "reply" or not self.listener.hosts.get(group):
                 raise ValueError("Usage: /start reply GROUP_ID with at least one authorized host")
             self.listener.activate("reply", group)
             return f"Group replies enabled for {group}."
-        if command in {"/addcsv", "/addans"}:
-            if command == "/addcsv":
-                if not event.document or not event.file or event.file.ext.lower() != ".csv":
-                    raise ValueError("Attach a CSV document with /addcsv in its caption")
-                data = await event.download_media(bytes)
-                entries = await asyncio.to_thread(parse_csv, data)
-                name = PurePath(event.file.name or "questions.csv").name
-            else:
-                entries = parse_manual(argument)
-                name = "Manual Q&A"
-            bank, count, duplicates, conflicts = await asyncio.to_thread(self.banks.add, name, entries)
+        if command == "/addans":
+            entries = parse_manual(argument)
+            bank, count, duplicates, conflicts = await asyncio.to_thread(self.banks.add, "Manual Q&A", entries)
             rows = ", ".join(map(str, conflicts)) or "none"
             return f"Bank {bank}: {count} saved, {duplicates} duplicates. Conflicting entry numbers: {rows}."
         if command == "/listcsv":

@@ -23,7 +23,7 @@ Optional scalar values and list items are trimmed. Normalization for lookup reta
 
 ## Event context
 
-In Saved Messages, send `/context Spot Trading Arena 2026-07` to set an active context. The command treats the last token as the version and the preceding text as the category. Send `/context` to view it or `/context clear` to remove it. The selection persists across restarts and appears in `/status`.
+In the bot, open **Event Context → Set Context** and send `Spot Trading Arena 2026-07`. The last token is the version and the preceding text is the category. Use **Event Context** to view it or **Clear Context** to remove it. The selection persists across restarts and appears in **Status & Logs**.
 
 Unqualified questions try the active event first, then records lacking one or both event fields. A conflict within the active event remains ambiguous. Without an active context, all banks participate. For an explicit event, prefix the question with `CATEGORY EVENT_VERSION:`, for example `Spot Trading Arena 2026-07: Leaderboard pool?`. This overrides the active context and restricts retrieval to the referenced event. Use the CSV category and version names in explicit references.
 

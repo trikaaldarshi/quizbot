@@ -22,7 +22,9 @@ def setup_listener(tmp_path):
     banks = BankManager(storage)
     banks.add("sample", [Entry("What is the prize?", "One")])
     client = SimpleNamespace(send_message=AsyncMock())
-    return Listener(client, storage, banks, Mock(), 30), client
+    listener = Listener(client, storage, banks, Mock(), 30)
+    listener.publish_preview = AsyncMock()
+    return listener, client
 
 
 def event(message=1, sender=42, text="Q: What is the prize?", age=0, edit=False):
@@ -42,14 +44,14 @@ def test_burst_preview_edits_and_restart(tmp_path):
         await listener.handle(event(402, sender=53))
         burst = [event(i) for i in range(1, 65)]
         await asyncio.gather(*(listener.handle(item) for item in burst * 2))
-        assert client.send_message.await_count == 65
-        assert all(call.args[0] == "me" for call in client.send_message.await_args_list)
+        assert listener.publish_preview.await_count == 65
+        client.send_message.assert_not_awaited()
         restarted = Listener(client, listener.storage, listener.banks, Mock(), 30)
         assert restarted.mode == "stopped"
         restarted.activate("reply", -100)
         await restarted.handle(burst[0])
         await restarted.handle(event(403))
-        assert client.send_message.await_count == 66
+        assert client.send_message.await_count == 1
         assert client.send_message.await_args.args == (-100, "One")
 
     asyncio.run(scenario())
@@ -72,7 +74,7 @@ def test_stop_during_flood_wait(tmp_path):
     asyncio.run(scenario())
 
 
-def test_uncertain_send_and_owner_command(tmp_path):
+def test_uncertain_send_and_stop(tmp_path):
     async def scenario():
         listener, client = setup_listener(tmp_path)
         listener.activate("reply", -100)
@@ -81,15 +83,13 @@ def test_uncertain_send_and_owner_command(tmp_path):
         await listener.handle(event(edit=True))
         assert client.send_message.await_count == 1
         commands = Commands(client, 7, listener, listener.banks, listener.storage, Mock())
-        await commands.handle(SimpleNamespace(chat_id=7, sender_id=9, out=True, raw_text="/stop"))
-        assert listener.mode == "reply"
-        await commands.handle(SimpleNamespace(chat_id=7, sender_id=7, out=True, raw_text="/stop"))
+        await commands.execute("/stop", "")
         assert listener.mode == "stopped"
 
     asyncio.run(scenario())
 
 
-def test_saved_messages_context_persists_and_applies_to_listener(tmp_path):
+def test_context_persists_and_applies_to_listener(tmp_path):
     async def scenario():
         listener, client = setup_listener(tmp_path)
         client.is_connected = Mock(return_value=True)
@@ -99,25 +99,18 @@ def test_saved_messages_context_persists_and_applies_to_listener(tmp_path):
         ])
         commands = Commands(client, 7, listener, listener.banks, listener.storage, Mock())
 
-        async def command(text, sender=7):
-            await commands.handle(SimpleNamespace(chat_id=7, sender_id=sender, out=True, raw_text=text))
-
-        await command("/context Spot Arena 2026-07", sender=8)
-        assert listener.context is None
-        await command("/context Spot Arena 2026-07")
-        await command("/status")
-        assert "Spot Arena (2026-07)" in client.send_message.await_args.args[1]
-        await command("/test What is the prize?")
-        assert "July prize" in client.send_message.await_args.args[1]
+        await commands.execute("/context", "Spot Arena 2026-07")
+        assert "Spot Arena (2026-07)" in await commands.execute("/status", "")
+        assert "July prize" in await commands.execute("/test", "What is the prize?")
         restarted = Listener(client, listener.storage, listener.banks, Mock(), 30)
         assert restarted.context == ("Spot Arena", "2026-07")
         assert restarted.mode == "stopped"
+        restarted.publish_preview = AsyncMock()
         restarted.activate("preview")
         await restarted.handle(event(text="Q: Spot Arena 2026-08: What is the prize?"))
-        assert "August prize" in client.send_message.await_args.args[1]
-        await command("/context clear")
-        await command("/context")
-        assert client.send_message.await_args.args == ("me", "Active context: none")
+        assert "August prize" in restarted.publish_preview.await_args.args[0]
+        await commands.execute("/context", "clear")
+        assert await commands.execute("/context", "") == "Active context: none"
         assert listener.storage.get_context() is None
 
     asyncio.run(scenario())

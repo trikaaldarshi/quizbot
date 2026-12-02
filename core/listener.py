@@ -17,6 +17,7 @@ class Listener:
         self.banks = banks
         self.log = log
         self.max_age = max_age
+        self.publish_preview = None
         self.hosts = storage.hosts()
         self.context = storage.get_context()
         self.mode = "stopped"
@@ -86,7 +87,7 @@ class Listener:
                         await self.client.send_message(event.chat_id, result.answer, reply_to=event.id, parse_mode=None)
                     else:
                         preview = f"Group {event.chat_id} · {result.method}\n{question[:500]}\n\n{result.answer}"
-                        await self.client.send_message("me", preview[:4096], parse_mode=None)
+                        await self.publish_preview(preview, generation)
                     return
                 except FloodWaitError as exc:
                     self.resume_at = time.monotonic() + exc.seconds

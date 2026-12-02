@@ -135,13 +135,18 @@ class Panel:
         self.message_id = None
         self.input_mode = None
         self.pending = None
+        self.latest_preview = ""
+        self.showing_home = False
         self.lock = asyncio.Lock()
 
     def authorized(self, chat, user):
         return chat.type == "private" and user is not None and user.id == chat.id == self.owner
 
     async def render(self, title="Control Panel", body="", actions=HOME, *, rows=()):
-        content = article(title, body, actions, rows=rows, show_credit=title == "Control Panel")
+        self.showing_home = actions == HOME
+        if self.showing_home and self.latest_preview:
+            body = f"{body}\n\nLatest private preview\n{self.latest_preview}" if body else self.latest_preview
+        content = article(title, body, actions, rows=rows, show_credit=self.showing_home)
         if self.message_id is not None:
             try:
                 await self.bot.edit_message_text(chat_id=self.owner, message_id=self.message_id,
@@ -157,7 +162,16 @@ class Panel:
         self.message_id = message.message_id
 
     async def execute(self, command, argument=""):
-        return await self.commands.execute(command, argument, None)
+        return await self.commands.execute(command, argument)
+
+    async def publish_preview(self, text, generation):
+        async with self.lock:
+            listener = self.commands.listener
+            if listener.mode != "preview" or listener.generation != generation:
+                return
+            self.latest_preview = text
+            if self.showing_home:
+                await self.render()
 
     async def health(self):
         with self.commands.storage.connect() as db:
@@ -307,6 +321,7 @@ class Panel:
 async def run_panel(token, commands, manager_url):
     async with Bot(token) as bot:
         panel = Panel(bot, commands, manager_url)
+        commands.listener.publish_preview = panel.publish_preview
         dispatcher = Dispatcher()
         dispatcher.message.register(panel.on_message)
         dispatcher.callback_query.register(panel.on_callback, F.data.startswith("qb:"))

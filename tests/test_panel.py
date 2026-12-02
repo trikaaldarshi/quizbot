@@ -44,16 +44,16 @@ def test_panel_owner_controls_and_confirmation():
         await panel.navigate("preview")
         assert bot.send_rich_message.await_count == 2
         assert "rich_message" in bot.edit_message_text.await_args.kwargs
-        commands.execute.assert_awaited_with("/start", "", None)
+        commands.execute.assert_awaited_with("/start", "")
         await panel.navigate("add_host")
         await panel.submit("add_host", "-100 @example")
         assert panel.pending == ("/addadmin", "-100 42")
         await panel.navigate("confirm")
-        commands.execute.assert_awaited_with("/addadmin", "-100 42", None)
+        commands.execute.assert_awaited_with("/addadmin", "-100 42")
         await panel.navigate("reply")
         await panel.submit("reply", "-100")
         await panel.navigate("cancel")
-        commands.execute.assert_awaited_with("/addadmin", "-100 42", None)
+        commands.execute.assert_awaited_with("/addadmin", "-100 42")
 
     uvloop.run(scenario())
 
@@ -100,3 +100,24 @@ def test_start_article_credits_creator_in_telegram_quote():
     content = panel.bot.send_rich_message.await_args.kwargs["rich_message"]
     quote, = [block for block in content.blocks if isinstance(block, InputRichBlockBlockQuotation)]
     assert quote.blocks[0].text[1].url == "https://t.me/shuklaji"
+
+def test_private_preview_updates_only_the_owner_article():
+    async def scenario():
+        bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=1)),
+                              edit_message_text=AsyncMock())
+        listener = SimpleNamespace(mode="preview", generation=3)
+        panel = Panel(bot, SimpleNamespace(owner=7, listener=listener), None)
+        await panel.navigate("home")
+        await panel.publish_preview("Prize answer", 3)
+        assert bot.edit_message_text.await_args.kwargs["chat_id"] == 7
+        content = bot.edit_message_text.await_args.kwargs["rich_message"]
+        assert any(getattr(block, "text", "") == "Prize answer" for block in content.blocks)
+        await panel.navigate("csv")
+        edits = bot.edit_message_text.await_count
+        await panel.publish_preview("Another answer", 3)
+        assert bot.edit_message_text.await_count == edits
+        listener.mode = "stopped"
+        await panel.publish_preview("Stale answer", 3)
+        assert panel.latest_preview == "Another answer"
+
+    uvloop.run(scenario())

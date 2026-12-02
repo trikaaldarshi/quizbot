@@ -31,6 +31,10 @@ async def run(config, login):
             await client.start()
             print("Telegram session authenticated.")
             return
+        if not panel_token:
+            raise RuntimeError("Set QUIZBOT_PANEL_TOKEN to enable the required control bot")
+        from handlers.panel import run_panel
+
         await client.connect()
         if not await client.is_user_authorized():
             raise RuntimeError("Authenticate first with python main.py --login")
@@ -42,12 +46,6 @@ async def run(config, login):
         listener = Listener(client, storage, banks, log, config.max_age)
         commands = Commands(client, account.id, listener, banks, storage, log)
 
-        async def on_new(event):
-            if event.chat_id == account.id:
-                await commands.handle(event)
-            elif event.is_group:
-                await on_group(event)
-
         async def on_group(event):
             if event.is_group:
                 try:
@@ -55,23 +53,18 @@ async def run(config, login):
                 except Exception as exc:
                     log.event("event_error", error_type=type(exc).__name__)
 
-        client.add_event_handler(on_new, events.NewMessage())
+        client.add_event_handler(on_group, events.NewMessage())
         client.add_event_handler(on_group, events.MessageEdited())
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, lambda: asyncio.create_task(client.disconnect()))
         log.event("ready", mode="stopped")
-        if panel_token:
-            from handlers.panel import run_panel
-
-            manager_url = os.environ.get("QUIZBOT_MANAGER_URL") or f"tg://user?id={account.id}"
-            panel_task = asyncio.create_task(run_panel(panel_token, commands, manager_url))
-            disconnected = asyncio.ensure_future(client.disconnected)
-            done, _ = await asyncio.wait((panel_task, disconnected), return_when=asyncio.FIRST_COMPLETED)
-            for task in done:
-                task.result()
-        else:
-            await client.run_until_disconnected()
+        manager_url = os.environ.get("QUIZBOT_MANAGER_URL") or f"tg://user?id={account.id}"
+        panel_task = asyncio.create_task(run_panel(panel_token, commands, manager_url))
+        disconnected = asyncio.ensure_future(client.disconnected)
+        done, _ = await asyncio.wait((panel_task, disconnected), return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
     except Exception as exc:
         log.event("service_error", error_type=type(exc).__name__)
         if isinstance(exc, RuntimeError):

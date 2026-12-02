@@ -14,4 +14,4 @@ Copy the instructions below into a separate ChatGPT session and provide the sour
 >
 > Put the official source URL on every row and use a consistent event name and single-token edition ID in `category` and `event_version`. Quote fields containing commas, newlines, or quotes using standard CSV rules. Return the CSV as a downloadable file.
 
-Send the reviewed CSV manually as a Telegram document in Saved Messages with `/addcsv` in the caption.
+Send the reviewed CSV manually as a Telegram document after tapping **Upload CSV** in the private bot chat.
