@@ -179,19 +179,6 @@ def test_question_format_panel_edit_and_reset():
     uvloop.run(scenario())
 
 
-def test_session_import_button_is_owner_only():
-    from handlers.panel import PanelRouter
-
-    commands = SimpleNamespace(owner=7, storage=SimpleNamespace(sudo_users=lambda: {8}))
-    router = PanelRouter(Mock(), commands, None, "https://setup.example/session/")
-    assert router.owner.session_url == "https://setup.example/session/"
-    assert router.panel_for(8).session_url is None
-    content = article("Login & Session", session_url=router.owner.session_url)
-    buttons = [button for block in content.blocks if isinstance(block, InputRichBlockButtons)
-               for button in block.buttons]
-    assert buttons[-1].web_app.url == router.owner.session_url
-
-
 def test_owner_phone_input_deleted_before_submission():
     async def scenario():
         bot = SimpleNamespace(delete_message=AsyncMock(),

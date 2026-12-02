@@ -8,7 +8,7 @@ from cryptography.fernet import Fernet
 
 import main
 from config import Config
-from handlers.session_app import SessionVault
+from handlers.session_vault import SessionVault
 
 
 def test_fresh_owner_can_open_bot_without_telethon_login(tmp_path, monkeypatch):
@@ -24,7 +24,7 @@ def test_fresh_owner_can_open_bot_without_telethon_login(tmp_path, monkeypatch):
         return client
     monkeypatch.setattr(main, "TelegramClient", factory)
     from handlers import panel
-    async def run_panel(token, commands, manager, url, login):
+    async def run_panel(token, commands, manager, login):
         assert commands.owner == 7
         assert commands.listener.mode == "stopped"
         assert login.owner == 7

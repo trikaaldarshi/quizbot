@@ -11,7 +11,7 @@
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
-![Python test suite](https://img.shields.io/badge/pytest-65%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-63%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
 [Roadmap](#roadmap) · [Flow](#message-flow) · [Install on Ubuntu](#install-on-ubuntu) · [Import CSV banks](#import-csv-banks) · [Controls](#bot-controls) · [Benchmarks](#benchmarks)
 
@@ -117,7 +117,7 @@ The full-match rows measure local normalization and matching. Telegram delivery 
 
 ## Run the tests
 
-The latest run passed all 65 tests. Reproduce the tests and benchmark from the repository root.
+The latest run passed all 63 tests. Reproduce the tests and benchmark from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -156,18 +156,6 @@ On the first startup with event context support, SQLite adds the context table. 
 
 **Created by @shuklaji.** @shuklaji is not responsible for any misuse, Telegram account restrictions, disqualification from quizzes, or losses arising from the use of Quizbot. Operators are responsible for following Telegram’s terms and each quiz organizer’s rules.
 
-## Optional Mini App session import
-
-Use the same VPS for the owner-only Mini App. Install the current `requirements-panel.txt` and configure these optional values in `/etc/quizbot.env`:
-
-- `MINI_APP_URL=https://your-host.example/session/` — public HTTPS URL for the form.
-- `MINI_APP_OWNER_ID` — your numeric Telegram account ID.
-- `MINI_APP_SESSION_KEY` — a Fernet key. Generate one with `/opt/quizbot/.venv/bin/python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Keep it private and retain it across restarts.
-
-Reverse proxy `/session/` and its child routes to `http://127.0.0.1:8787` without rewriting the path. The local port can be changed with `MINI_APP_PORT`. Use TLS, and keep request body logging disabled for this route. Restart the service after configuring the URL and key.
-
-Open the owner's private bot panel and tap **Import Session** on the home screen or under **Login & Session**. Paste an existing Telethon session string into the masked form. The server verifies the Telegram Mini App identity, verifies that the session belongs to the same owner, and stores an encrypted copy. After a successful import, reopen **Login & Session** to check the connection and select a monitoring mode. The Mini App remains available when the Telethon session is unavailable. Session import requires a session string that is already valid in Telegram.
-
 ## Phone login in the bot
 
 For a fresh installation, set `OWNER_ID` to your numeric Telegram user ID alongside `BOT_TOKEN`, `API_ID`, and `API_HASH`. This identifies the owner before a Telethon session exists. Existing installations derive the owner from their saved session.
@@ -185,3 +173,13 @@ SSH login updates the encrypted session used by the running service. Stop the se
 Queued replies are suppressed when their question bank or event context changes. Same-second message edits
 replace the pending revision. Emergency Stop applies immediately even while another panel action is waiting.
 Approximate matching preserves prize ranks, and event context filters partial metadata from other editions.
+
+## SSH login backup
+
+Stop the service before authenticating through SSH. The command updates the saved encrypted session used by the bot.
+
+```sh
+sudo systemctl stop quiz_engine
+sudo bash -c 'set -a; source /etc/quizbot.env; set +a; exec runuser -u quizbot -- env QUIZBOT_STATE=/var/lib/quizbot /opt/quizbot/.venv/bin/python /opt/quizbot/main.py --login'
+sudo systemctl start quiz_engine
+```
