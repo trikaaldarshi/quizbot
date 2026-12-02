@@ -1,0 +1,285 @@
+"""Owner-only Telegram Rich Message control panel."""
+
+import asyncio
+import csv
+import re
+from pathlib import PurePath
+
+from aiogram import Bot, Dispatcher, F
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import (
+    InputRichBlockButtons,
+    InputRichBlockParagraph,
+    InputRichBlockSectionHeading,
+    InputRichBlockTable,
+    InputRichMessage,
+    Message,
+    RichBlockTableCell,
+    RichMessageButton,
+    RichTextCustomEmoji,
+)
+from telethon.tl.types import User
+
+from handlers.csv_import import parse_csv
+
+MENU = {
+    "preview": ("Start Preview", "🟢", "6214968868750762848", "success"),
+    "stop": ("Stop", "🔴", "6217261797171273385", "danger"),
+    "hosts": ("Quiz Hosts", "👤", "5256143829672672750", "primary"),
+    "groups": ("Groups", "👥", "6311899902595047244", "primary"),
+    "csv": ("Upload CSV", "🗂", "5766994197705921104", "primary"),
+    "banks": ("Question Banks", "🔎", "5818687127000452892", "primary"),
+    "context": ("Event Context", "🔄", "6215242857599477683", "primary"),
+    "test": ("Test Question", "👀", "6215345988354187078", "primary"),
+    "session": ("Login & Session", "📸", "6217445123555336373", "primary"),
+    "status": ("Status & Logs", "💬", "6215416829544766538", "primary"),
+    "help": ("Help", "📞", "6309761515687780917", "primary"),
+    "health": ("Health Check", "🫙", "6215077716106945098", "primary"),
+    "home": ("Back", "🔙", "5352759161945867747", "primary"),
+    "confirm": ("Confirm", "✅", "5357069174512303778", "success"),
+    "cancel": ("Cancel", "✖️", "5974083768233760323", "danger"),
+}
+HOME = tuple(MENU)[:12]
+ACTIONS = {
+    "add_host": ("Add Host", "Send GROUP_ID followed by @username or USER_ID."),
+    "remove_host": ("Remove Host", "Send GROUP_ID followed by USER_ID."),
+    "add_group": ("Add Group", "Send the negative numeric GROUP_ID."),
+    "reply": ("Enable Group Replies", "Send GROUP_ID only if the organizer has authorized automated replies."),
+    "add_answer": ("Add Q&A", "Send Q: question and A: answer on separate lines."),
+    "delete_bank": ("Delete Bank", "Send BANK_ID."),
+    "delete_answer": ("Delete Answer", "Send ENTRY_ID. Test Question displays entry IDs."),
+    "set_context": ("Set Context", "Send CATEGORY followed by EVENT_VERSION."),
+}
+SCREENS = {
+    "hosts": ("/admins", ("add_host", "remove_host")),
+    "groups": ("/admins", ("add_group", "reply")),
+    "banks": ("/listcsv", ("add_answer", "delete_bank", "delete_answer")),
+    "context": ("/context", ("set_context", "clear_context")),
+    "status": ("/status", ("health", "logs", "ping")),
+    "logs": ("/logs", ()),
+    "ping": ("/ping", ()),
+    "help": ("/help", ()),
+}
+INPUT_COMMANDS = {
+    "remove_host": "/deladmin", "add_group": "/setgroup", "add_answer": "/addans",
+    "delete_bank": "/delcsv", "delete_answer": "/delans", "set_context": "/context", "test": "/test",
+}
+
+
+def emoji(icon, identifier):
+    return RichTextCustomEmoji(custom_emoji_id=identifier, alternative_text=icon)
+
+
+def rich_button(key):
+    if key in MENU:
+        label, icon, identifier, style = MENU[key]
+        return RichMessageButton(text=[emoji(icon, identifier), f" {label}"], style=style,
+                                 callback_data=f"qb:{key}")
+    label = ACTIONS[key][0] if key in ACTIONS else {
+        "clear_context": "Clear Context", "logs": "Recent Logs", "ping": "Telegram Ping",
+    }[key]
+    return RichMessageButton(text=label, style="primary", callback_data=f"qb:{key}")
+
+
+def article(title, body="", actions=(), *, rows=(), contact=None):
+    blocks = [InputRichBlockSectionHeading(text=[emoji("🚀", "5866355487255039002"), " Quizbot"], size=1),
+              InputRichBlockSectionHeading(text=title, size=2)]
+    if body:
+        blocks.append(InputRichBlockParagraph(text=body[:3500]))
+    if rows:
+        cells = [[RichBlockTableCell(text=value, align="left", valign="middle", is_header=i == 0)
+                  for value in row] for i, row in enumerate(rows)]
+        blocks.append(InputRichBlockTable(cells=cells, is_bordered=True, is_striped=True))
+    for i in range(0, len(actions), 2):
+        blocks.append(InputRichBlockButtons(buttons=[rich_button(key) for key in actions[i:i + 2]]))
+    if contact:
+        blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(
+            text="Contact Manager", url=contact, style="primary")]))
+    return InputRichMessage(blocks=blocks, skip_entity_detection=True)
+
+
+class Panel:
+    def __init__(self, bot, commands, manager_url):
+        self.bot = bot
+        self.commands = commands
+        self.owner = commands.owner
+        self.manager_url = manager_url
+        self.message_id = None
+        self.input_mode = None
+        self.pending = None
+        self.lock = asyncio.Lock()
+
+    def authorized(self, chat, user):
+        return chat.type == "private" and user is not None and user.id == chat.id == self.owner
+
+    async def render(self, title="Control Panel", body="", actions=HOME, *, rows=()):
+        content = article(title, body, actions, rows=rows)
+        if self.message_id is not None:
+            try:
+                await self.bot.edit_message_text(chat_id=self.owner, message_id=self.message_id,
+                                                 rich_message=content)
+                return
+            except TelegramBadRequest as exc:
+                if "message is not modified" in exc.message.lower():
+                    return
+                if "message to edit not found" not in exc.message.lower():
+                    raise
+        message = await self.bot.send_rich_message(chat_id=self.owner, rich_message=content,
+                                                   protect_content=True)
+        self.message_id = message.message_id
+
+    async def execute(self, command, argument=""):
+        return await self.commands.execute(command, argument, None)
+
+    async def health(self):
+        with self.commands.storage.connect() as db:
+            db.execute("SELECT 1").fetchone()
+        try:
+            async with asyncio.timeout(5):
+                account = await self.commands.client.get_me()
+                if account is None or account.id != self.owner:
+                    raise ValueError("Session needs authentication")
+                ping = await self.execute("/ping")
+        except Exception as exc:
+            ping = f"Unavailable ({type(exc).__name__})"
+        listener = self.commands.listener
+        return (
+            ("Check", "Result"), ("Database", "Available"), ("Telegram RPC", ping),
+            ("Monitoring", listener.mode), ("Event context", self.commands.context_label()),
+        )
+
+    async def on_callback(self, callback):
+        message = callback.message
+        if not isinstance(message, Message) or not self.authorized(message.chat, callback.from_user):
+            await callback.answer("You’re not allowed to use this bot", show_alert=True)
+            return
+        await callback.answer()
+        async with self.lock:
+            key = callback.data.removeprefix("qb:")
+            if message.message_id != self.message_id:
+                await self.render(body="Use this current panel.")
+                return
+            try:
+                await self.navigate(key)
+            except (ValueError, csv.Error):
+                await self.render("Check the supplied values", actions=("home",))
+            except Exception as exc:
+                self.commands.log.event("panel_error", error_type=type(exc).__name__)
+                await self.render("Action unavailable", "Check Health Check or try again.", ("health", "home"))
+
+    async def navigate(self, key):
+        previous = self.pending
+        self.pending = None
+        self.input_mode = None
+        if key in {"home", "cancel"}:
+            await self.render()
+        elif key == "confirm" and previous:
+            await self.render("Action complete", await self.execute(*previous), ("home",))
+        elif key in {"preview", "stop"}:
+            result = await self.execute("/start" if key == "preview" else "/stop")
+            await self.render("Monitoring", result, HOME)
+        elif key in SCREENS:
+            command, actions = SCREENS[key]
+            title = MENU[key][0] if key in MENU else rich_button(key).text
+            await self.render(title, await self.execute(command), (*actions, "home"))
+        elif key == "health":
+            await self.render("Health Check", actions=("health", "home"), rows=await self.health())
+        elif key == "session":
+            await self.render("Login & Session",
+                              "This panel uses the Telethon session configured on the VPS. "
+                              "Health Check verifies that the session can reach Telegram.",
+                              ("health", "home"))
+        elif key == "clear_context":
+            await self.render("Event Context", await self.execute("/context", "clear"), ("context", "home"))
+        elif key in ACTIONS or key in {"csv", "test"}:
+            title, prompt = (ACTIONS[key] if key in ACTIONS else
+                             (MENU[key][0], {"csv": "Send a UTF-8 CSV as a Telegram document.",
+                                             "test": "Send the question to test."}[key]))
+            self.input_mode = key
+            await self.render(title, prompt, ("cancel",))
+        else:
+            await self.render()
+
+    async def on_message(self, message):
+        if message.chat.type != "private":
+            return
+        if not self.authorized(message.chat, message.from_user):
+            if message.text in {"/start", "/help"}:
+                content = article(
+                    [emoji("✋", "6215291760097109341"), " You’re not allowed to use this bot"],
+                    contact=self.manager_url,
+                )
+                await self.bot.send_rich_message(chat_id=message.chat.id, rich_message=content)
+            return
+        async with self.lock:
+            mode = self.input_mode
+            if message.text in {"/start", "/help"} or mode is None:
+                if message.text in {"/start", "/help"}:
+                    await self.navigate("help" if message.text == "/help" else "home")
+                return
+            try:
+                if mode == "csv":
+                    await self.import_csv(message)
+                elif message.text:
+                    await self.submit(mode, message.text.strip())
+            except (ValueError, csv.Error):
+                await self.render("Invalid input", "Check the format and try again, or cancel.", ("cancel",))
+            except Exception as exc:
+                self.commands.log.event("panel_input_error", error_type=type(exc).__name__)
+                await self.render("Action unavailable", "Check Health Check or try again.", ("health", "home"))
+
+    async def import_csv(self, message):
+        document = message.document
+        if not document or PurePath(document.file_name or "").suffix.lower() != ".csv":
+            raise ValueError("Expected a CSV document")
+        if document.file_size is None or document.file_size > 20 * 1024 * 1024:
+            raise ValueError("CSV exceeds Telegram Bot API download limit")
+        stream = await self.bot.download(document)
+        entries = await asyncio.to_thread(parse_csv, stream.getvalue())
+        name = PurePath(document.file_name).name
+        bank, count, duplicates, conflicts = await asyncio.to_thread(self.commands.banks.add, name, entries)
+        self.input_mode = None
+        await self.render("Import complete", actions=("banks", "home"), rows=(
+            ("Result", "Value"), ("Bank ID", str(bank)), ("Saved", str(count)),
+            ("Duplicates", str(duplicates)), ("Conflicts", ", ".join(map(str, conflicts))[:1000] or "None"),
+        ))
+
+    async def submit(self, mode, argument):
+        if mode == "add_host":
+            group, host = argument.split()
+            if host.startswith("@"):
+                if not re.fullmatch(r"@[A-Za-z0-9_]+", host):
+                    raise ValueError("Invalid username")
+                entity = await self.commands.client.get_entity(host)
+                if not isinstance(entity, User):
+                    raise ValueError("Expected a Telegram user")
+                host = str(entity.id)
+            if int(group) not in self.commands.listener.hosts or int(host) <= 0:
+                raise ValueError("Expected a configured group and valid user")
+            self.pending = ("/addadmin", f"{group} {host}")
+            summary = f"Add user {host} as a quiz host for {group}?"
+        elif mode == "reply":
+            group = int(argument)
+            if not self.commands.listener.hosts.get(group):
+                raise ValueError("Expected a group with an authorized host")
+            self.pending = ("/start", f"reply {group}")
+            summary = f"Confirm the organizer authorized automated replies in {group}."
+        elif mode in {"delete_bank", "delete_answer"}:
+            self.pending = (INPUT_COMMANDS[mode], str(int(argument)))
+            summary = f"{ACTIONS[mode][0]} {argument}?"
+        else:
+            result = await self.execute(INPUT_COMMANDS[mode], argument)
+            self.input_mode = None
+            await self.render("Result", result, ("home",))
+            return
+        self.input_mode = None
+        await self.render("Confirm action", summary, ("confirm", "cancel"))
+
+
+async def run_panel(token, commands, manager_url):
+    async with Bot(token) as bot:
+        panel = Panel(bot, commands, manager_url)
+        dispatcher = Dispatcher()
+        dispatcher.message.register(panel.on_message)
+        dispatcher.callback_query.register(panel.on_callback, F.data.startswith("qb:"))
+        await dispatcher.start_polling(bot, handle_signals=False, close_bot_session=False)

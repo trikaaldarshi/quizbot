@@ -1,0 +1,76 @@
+from io import BytesIO
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+import uvloop
+
+pytest.importorskip("aiogram")
+
+from aiogram.types import InputRichBlockButtons, InputRichBlockTable
+from telethon.tl.types import User
+
+from handlers.panel import HOME, MENU, Panel, article
+
+
+def test_rich_menu_buttons_are_in_the_article():
+    content = article("Control Panel", actions=HOME, rows=(("Mode", "Preview"),))
+    assert any(isinstance(block, InputRichBlockTable) for block in content.blocks)
+    buttons = [button for block in content.blocks if isinstance(block, InputRichBlockButtons)
+               for button in block.buttons]
+    assert len(buttons) == len(HOME)
+    assert buttons[0].style == "success"
+    assert buttons[1].style == "danger"
+    assert buttons[0].text[0].custom_emoji_id == MENU["preview"][2]
+
+
+def test_panel_owner_controls_and_confirmation():
+    async def scenario():
+        bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=1)),
+                              edit_message_text=AsyncMock())
+        client = SimpleNamespace(get_entity=AsyncMock(return_value=User(id=42)))
+        commands = SimpleNamespace(owner=7, execute=AsyncMock(return_value="OK"), client=client,
+                                   listener=SimpleNamespace(hosts={-100: {1}}))
+        panel = Panel(bot, commands, "tg://user?id=7")
+        incoming = SimpleNamespace(chat=SimpleNamespace(type="private", id=8),
+                                   from_user=SimpleNamespace(id=8), text="/start")
+        await panel.on_message(incoming)
+        assert bot.send_rich_message.await_args.kwargs["chat_id"] == 8
+        commands.execute.assert_not_awaited()
+        incoming.chat.id = incoming.from_user.id = 7
+        await panel.on_message(incoming)
+        await panel.navigate("preview")
+        assert bot.send_rich_message.await_count == 2
+        assert "rich_message" in bot.edit_message_text.await_args.kwargs
+        commands.execute.assert_awaited_with("/start", "", None)
+        await panel.navigate("add_host")
+        await panel.submit("add_host", "-100 @example")
+        assert panel.pending == ("/addadmin", "-100 42")
+        await panel.navigate("confirm")
+        commands.execute.assert_awaited_with("/addadmin", "-100 42", None)
+        await panel.navigate("reply")
+        await panel.submit("reply", "-100")
+        await panel.navigate("cancel")
+        commands.execute.assert_awaited_with("/addadmin", "-100 42", None)
+
+    uvloop.run(scenario())
+
+
+def test_panel_csv_uses_existing_importer():
+    async def scenario():
+        bot = SimpleNamespace(download=AsyncMock(return_value=BytesIO(b"question,answer\nQ,A\n")),
+                              send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=1)),
+                              edit_message_text=AsyncMock())
+        commands = SimpleNamespace(owner=7, banks=SimpleNamespace(add=Mock(return_value=(1, 1, 0, []))))
+        panel = Panel(bot, commands, "tg://user?id=7")
+        doc = SimpleNamespace(file_name="bank.csv", file_size=20)
+        await panel.import_csv(SimpleNamespace(document=doc))
+        name, entries = commands.banks.add.call_args.args
+        assert name == "bank.csv"
+        assert entries[0].answer == "A"
+        doc.file_name = "saved.session"
+        with pytest.raises(ValueError):
+            await panel.import_csv(SimpleNamespace(document=doc))
+        assert bot.download.await_count == 1
+
+    uvloop.run(scenario())
