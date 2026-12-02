@@ -121,3 +121,35 @@ def test_private_preview_updates_only_the_owner_article():
         assert panel.latest_preview == "Another answer"
 
     uvloop.run(scenario())
+
+
+def test_sudo_grant_revoke_and_persistence(tmp_path):
+    from database.storage import Storage
+    from handlers.panel import PanelRouter
+
+    async def scenario():
+        path = tmp_path / "quiz.sqlite3"
+        bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=1)),
+                              edit_message_text=AsyncMock())
+        commands = SimpleNamespace(owner=7, storage=Storage(path), execute=AsyncMock())
+        router = PanelRouter(bot, commands, None)
+
+        async def message(user_id, text):
+            await router.message(SimpleNamespace(chat=SimpleNamespace(type="private", id=user_id),
+                                                 from_user=SimpleNamespace(id=user_id), text=text))
+
+        await message(8, "/addsudo 9")
+        assert not commands.storage.sudo_users()
+        await message(7, "/addsudo 8")
+        assert Storage(path).sudo_users() == {8}
+        await message(8, "/start")
+        panel = router.operators[8]
+        assert bot.send_rich_message.await_args.kwargs["chat_id"] == 8
+        await message(8, "/addsudo 9")
+        assert commands.storage.sudo_users() == {8}
+        await message(7, "/rmsudo 8")
+        assert not Storage(path).sudo_users()
+        assert router.panel_for(8) is router.owner
+        assert not panel.has_access(8)
+
+    uvloop.run(scenario())

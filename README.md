@@ -11,7 +11,7 @@
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
-![Python test suite](https://img.shields.io/badge/pytest-38%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-39%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
 [Roadmap](#roadmap) · [Flow](#message-flow) · [Install on Ubuntu](#install-on-ubuntu) · [Import CSV banks](#import-csv-banks) · [Controls](#bot-controls) · [Benchmarks](#benchmarks)
 
@@ -64,10 +64,10 @@ sudo install -m 0600 /opt/quizbot/.env.example /etc/quizbot.env
 sudoedit /etc/quizbot.env
 ```
 
-Get your Telegram API ID and hash from [my.telegram.org](https://my.telegram.org). Set both fields in `/etc/quizbot.env` and set `QUIZBOT_STATE=/var/lib/quizbot`. Set `QUIZBOT_PANEL_TOKEN` using a token from BotFather. Keep this file and the session directory private. Authenticate interactively with the phone number, Telegram login code, and two-step password if enabled. Run login while the service is stopped.
+Get your Telegram API ID and hash from [my.telegram.org](https://my.telegram.org). Set `API_ID` and `API_HASH` in `/etc/quizbot.env` and use the default service state directory. Set `BOT_TOKEN` using a token from BotFather. Keep this file and the session directory private. Authenticate interactively with the phone number, Telegram login code, and two-step password if enabled. Run login while the service is stopped.
 
 ```sh
-sudo bash -c 'set -a; source /etc/quizbot.env; set +a; exec runuser -u quizbot -- /opt/quizbot/.venv/bin/python /opt/quizbot/main.py --login'
+sudo bash -c 'set -a; source /etc/quizbot.env; set +a; exec runuser -u quizbot -- env QUIZBOT_STATE=/var/lib/quizbot /opt/quizbot/.venv/bin/python /opt/quizbot/main.py --login'
 sudo install -m 0644 /opt/quizbot/deployment/quiz_engine.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now quiz_engine
@@ -97,6 +97,7 @@ Send `/start` in the private bot chat to open the control panel. The panel updat
 | **Status & Logs** / **Help** | Inspect monitoring mode, recent logs, and Telegram RPC latency |
 
 Use **Groups → Enable Group Replies** only with organizer authorization. Saved Messages commands have been retired.
+The owner can grant operator access with `/addsudo USER_ID` and revoke it with `/rmsudo USER_ID` in the private bot chat. Sudo users open their own control panel with `/start`. Private quiz previews go to the owner.
 
 ## Benchmarks
 
@@ -114,7 +115,7 @@ The full-match rows measure local normalization and matching. Telegram delivery 
 
 ## Run the tests
 
-The latest run passed all 38 tests. Reproduce the tests and benchmark from the repository root.
+The latest run passed all 39 tests. Reproduce the tests and benchmark from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -127,7 +128,7 @@ The benchmark measures local matching on synthetic banks of 100 to 100,000 entri
 
 ## Update an existing VPS installation
 
-To update from `main`, run the following on the VPS. Set `QUIZBOT_PANEL_TOKEN` in the service environment if it is missing. Use a Telegram client that supports Rich Messages.
+To update from `main`, run the following on the VPS. Set `BOT_TOKEN` in the service environment if it is missing. Use a Telegram client that supports Rich Messages.
 
 ```sh
 sudo systemctl stop quiz_engine
@@ -135,6 +136,8 @@ sudo git -C /opt/quizbot switch main
 sudo git -C /opt/quizbot pull --ff-only origin main
 sudo /opt/quizbot/.venv/bin/python -m pip install -r /opt/quizbot/requirements-panel.txt
 sudoedit /etc/quizbot.env
+sudo install -m 0644 /opt/quizbot/deployment/quiz_engine.service /etc/systemd/system/
+sudo systemctl daemon-reload
 sudo systemctl start quiz_engine
 sudo systemctl status quiz_engine
 ```

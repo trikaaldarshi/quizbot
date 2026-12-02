@@ -127,10 +127,11 @@ def article(title, body="", actions=(), *, rows=(), contact=None, show_credit=Fa
 
 
 class Panel:
-    def __init__(self, bot, commands, manager_url):
+    def __init__(self, bot, commands, manager_url, *, user_id=None, has_access=None):
         self.bot = bot
         self.commands = commands
-        self.owner = commands.owner
+        self.owner = commands.owner if user_id is None else user_id
+        self.has_access = has_access
         self.manager_url = manager_url
         self.message_id = None
         self.input_mode = None
@@ -140,7 +141,10 @@ class Panel:
         self.lock = asyncio.Lock()
 
     def authorized(self, chat, user):
-        return chat.type == "private" and user is not None and user.id == chat.id == self.owner
+        return (
+            chat.type == "private" and user is not None and user.id == chat.id == self.owner
+            and (self.has_access is None or self.has_access(self.owner))
+        )
 
     async def render(self, title="Control Panel", body="", actions=HOME, *, rows=()):
         self.showing_home = actions == HOME
@@ -179,7 +183,7 @@ class Panel:
         try:
             async with asyncio.timeout(5):
                 account = await self.commands.client.get_me()
-                if account is None or account.id != self.owner:
+                if account is None or account.id != self.commands.owner:
                     raise ValueError("Session needs authentication")
                 ping = await self.execute("/ping")
         except Exception as exc:
@@ -197,6 +201,8 @@ class Panel:
             return
         await callback.answer()
         async with self.lock:
+            if not self.authorized(message.chat, callback.from_user):
+                return
             key = callback.data.removeprefix("qb:")
             if message.message_id != self.message_id:
                 await self.render(body="Use this current panel.")
@@ -254,6 +260,8 @@ class Panel:
                 await self.bot.send_rich_message(chat_id=message.chat.id, rich_message=content)
             return
         async with self.lock:
+            if not self.authorized(message.chat, message.from_user):
+                return
             mode = self.input_mode
             if message.text in {"/start", "/help"} or mode is None:
                 if message.text in {"/start", "/help"}:
@@ -318,11 +326,66 @@ class Panel:
         await self.render("Confirm action", summary, ("confirm", "cancel"))
 
 
+class PanelRouter:
+    def __init__(self, bot, commands, manager_url):
+        self.bot = bot
+        self.commands = commands
+        self.manager_url = manager_url
+        self.sudo = commands.storage.sudo_users()
+        self.owner = Panel(bot, commands, manager_url)
+        self.operators = {}
+
+    def panel_for(self, user_id):
+        if user_id == self.owner.owner:
+            return self.owner
+        if user_id not in self.sudo:
+            return self.owner  # Reuse the owner's access denial view.
+        if user_id not in self.operators:
+            self.operators[user_id] = Panel(
+                self.bot, self.commands, self.manager_url,
+                user_id=user_id, has_access=self.sudo.__contains__,
+            )
+        return self.operators[user_id]
+
+    async def message(self, message):
+        if message.chat.type != "private" or message.from_user is None:
+            return
+        user_id = message.from_user.id
+        parts = (message.text or "").split(maxsplit=1)
+        command = parts[0].casefold() if parts else ""
+        if command not in {"/addsudo", "/rmsudo"}:
+            await self.panel_for(user_id).on_message(message)
+            return
+        if not self.owner.authorized(message.chat, message.from_user):
+            return
+        async with self.owner.lock:
+            result = self.change_sudo(command, parts[1] if len(parts) == 2 else "")
+            await self.owner.render(body=result)
+
+    def change_sudo(self, command, argument):
+        if not re.fullmatch(r"[1-9][0-9]{0,15}", argument) or int(argument) >= 2**52:
+            return f"Usage: {command} USER_ID"
+        user_id = int(argument)
+        if user_id == self.owner.owner:
+            return "The owner already has permanent access."
+        enabled = command == "/addsudo"
+        changed = self.commands.storage.set_sudo(user_id, enabled)
+        if enabled:
+            self.sudo.add(user_id)
+            return f"Sudo access granted to {user_id}." if changed else f"{user_id} already has sudo access."
+        self.sudo.discard(user_id)
+        self.operators.pop(user_id, None)
+        return f"Sudo access removed for {user_id}." if changed else f"{user_id} had no sudo access."
+
+    async def callback(self, callback):
+        await self.panel_for(callback.from_user.id).on_callback(callback)
+
+
 async def run_panel(token, commands, manager_url):
     async with Bot(token) as bot:
-        panel = Panel(bot, commands, manager_url)
-        commands.listener.publish_preview = panel.publish_preview
+        router = PanelRouter(bot, commands, manager_url)
+        commands.listener.publish_preview = router.owner.publish_preview
         dispatcher = Dispatcher()
-        dispatcher.message.register(panel.on_message)
-        dispatcher.callback_query.register(panel.on_callback, F.data.startswith("qb:"))
+        dispatcher.message.register(router.message)
+        dispatcher.callback_query.register(router.callback, F.data.startswith("qb:"))
         await dispatcher.start_polling(bot, handle_signals=False, close_bot_session=False)

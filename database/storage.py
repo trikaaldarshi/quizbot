@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS entries (
     payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS entries_bank ON entries(bank_id);
+CREATE TABLE IF NOT EXISTS sudo_users (user_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS active_context (
     id INTEGER PRIMARY KEY CHECK (id=1), category TEXT NOT NULL, event_version TEXT NOT NULL
 );
@@ -53,6 +54,16 @@ class Storage:
         db.executemany("INSERT INTO entries(bank_id,payload) VALUES (?,?)",
                        ((bank, json.dumps(asdict(entry), ensure_ascii=False)) for entry in entries))
         return bank
+
+    def sudo_users(self):
+        with self.connect() as db:
+            return {user_id for user_id, in db.execute("SELECT user_id FROM sudo_users")}
+
+    def set_sudo(self, user_id, enabled):
+        with self.connect() as db:
+            statement = ("INSERT OR IGNORE INTO sudo_users VALUES (?)" if enabled
+                         else "DELETE FROM sudo_users WHERE user_id=?")
+            return db.execute(statement, (user_id,)).rowcount == 1
 
     def get_context(self):
         with self.connect() as db:

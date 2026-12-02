@@ -23,7 +23,7 @@ async def run(config, login):
     client = TelegramClient(str(config.state / "telegram"), config.api_id, config.api_hash,
                             connection_retries=5, request_retries=0, flood_sleep_threshold=0,
                             raise_last_call_error=True)
-    panel_token = os.environ.get("QUIZBOT_PANEL_TOKEN", "")
+    panel_token = os.environ.get("BOT_TOKEN") or os.environ.get("QUIZBOT_PANEL_TOKEN", "")
     panel_task = None
     log = EventLog((config.api_hash, panel_token))
     try:
@@ -32,7 +32,7 @@ async def run(config, login):
             print("Telegram session authenticated.")
             return
         if not panel_token:
-            raise RuntimeError("Set QUIZBOT_PANEL_TOKEN to enable the required control bot")
+            raise RuntimeError("Set BOT_TOKEN to enable the required control bot")
         from handlers.panel import run_panel
 
         await client.connect()
