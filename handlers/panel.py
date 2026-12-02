@@ -319,6 +319,7 @@ class Panel:
                     self.input_mode = None
                     await self.render("Login stopped", "Message deletion failed. Delete your input manually.", ("session", "home"))
                     return
+                await self.render("Login by Phone", "Contacting Telegram… Please wait.", ("cancel",))
                 result = await self.phone_login.submit(message.text or "")
                 if self.phone_login.stage is None:
                     self.input_mode = None

@@ -83,7 +83,17 @@ class PhoneLogin:
                 await self.clear()
                 if isinstance(exc, asyncio.CancelledError):
                     raise
-                return "Login could not complete. Check your details and restart login."
+                reasons = {
+                    "ApiIdInvalidError": "API_ID or API_HASH is invalid. Correct the VPS configuration.",
+                    "PhoneNumberInvalidError": "Telegram rejected the phone number. Include the country code.",
+                    "PhoneNumberBannedError": "Telegram reports this phone number is banned.",
+                    "AuthRestartError": "Telegram requested a fresh login attempt.",
+                    "TimeoutError": "Telegram did not respond within 30 seconds. Check the VPS connection and retry.",
+                    "ConnectionError": "The VPS could not connect to Telegram. Retry login.",
+                    "OSError": "A VPS network or storage operation failed.",
+                }
+                name = type(exc).__name__
+                return reasons.get(name, f"Login failed ({name}). Restart login or report this error name.")
 
     async def advance(self, value):
         if self.stage == "phone":

@@ -75,3 +75,20 @@ def test_failed_code_retries_are_bounded():
         client.disconnect.assert_awaited_once()
 
     uvloop.run(scenario())
+
+
+def test_send_code_failure_displays_safe_diagnostic():
+    from telethon.errors import ApiIdInvalidError
+
+    async def scenario():
+        client = SimpleNamespace(connect=AsyncMock(), disconnect=AsyncMock(),
+                                 send_code_request=AsyncMock(side_effect=ApiIdInvalidError(None)))
+        login = PhoneLogin(7, lambda session: client, Mock(), AsyncMock())
+        await login.begin()
+        result = await login.submit("+919876543210")
+        assert "API_ID or API_HASH" in result
+        assert "9876543210" not in result
+        assert login.stage is None
+        client.disconnect.assert_awaited_once()
+
+    uvloop.run(scenario())
