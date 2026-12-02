@@ -1,3 +1,5 @@
+# Created by @shuklaji
+
 """Owner-only Telegram Rich Message control panel."""
 
 import asyncio
@@ -8,6 +10,7 @@ from pathlib import PurePath
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import (
+    InputRichBlockBlockQuotation,
     InputRichBlockButtons,
     InputRichBlockParagraph,
     InputRichBlockSectionHeading,
@@ -17,6 +20,7 @@ from aiogram.types import (
     RichBlockTableCell,
     RichMessageButton,
     RichTextCustomEmoji,
+    RichTextUrl,
 )
 from telethon.tl.types import User
 
@@ -101,9 +105,13 @@ def rich_button(key):
     return RichMessageButton(text=text, style=style, callback_data=f"qb:{key}")
 
 
-def article(title, body="", actions=(), *, rows=(), contact=None):
+def article(title, body="", actions=(), *, rows=(), contact=None, show_credit=False):
     blocks = [InputRichBlockSectionHeading(text=[emoji("🚀", "5866355487255039002"), " Quizbot"], size=1),
               InputRichBlockSectionHeading(text=title, size=2)]
+    if show_credit:
+        blocks.append(InputRichBlockBlockQuotation(blocks=[InputRichBlockParagraph(text=[
+            "Created by ", RichTextUrl(text="@shuklaji", url="https://t.me/shuklaji"),
+        ])]))
     if body:
         blocks.append(InputRichBlockParagraph(text=body[:3500]))
     if rows:
@@ -133,7 +141,7 @@ class Panel:
         return chat.type == "private" and user is not None and user.id == chat.id == self.owner
 
     async def render(self, title="Control Panel", body="", actions=HOME, *, rows=()):
-        content = article(title, body, actions, rows=rows)
+        content = article(title, body, actions, rows=rows, show_credit=title == "Control Panel")
         if self.message_id is not None:
             try:
                 await self.bot.edit_message_text(chat_id=self.owner, message_id=self.message_id,

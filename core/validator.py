@@ -1,3 +1,5 @@
+# Created by @shuklaji
+
 from database.models import Entry
 from core.normalizer import normalize
 

@@ -1,3 +1,5 @@
+> Created by [@shuklaji](https://t.me/shuklaji).
+
 # Prompt for an external ChatGPT session
 
 Copy the instructions below into a separate ChatGPT session and provide the source material.

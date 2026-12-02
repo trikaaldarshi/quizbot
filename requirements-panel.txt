@@ -1,2 +1,4 @@
+# Created by @shuklaji
+
 -r requirements.txt
 aiogram>=3.34,<4

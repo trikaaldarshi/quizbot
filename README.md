@@ -1,3 +1,5 @@
+> Created by [@shuklaji](https://t.me/shuklaji).
+
 <p align="center">
   <img src="docs/assets/quizbot-banner.svg" alt="Quizbot Telegram Quiz Engine. CSV import, local matching, and private preview." width="100%">
 </p>
@@ -11,7 +13,31 @@
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
 ![Python test suite](https://img.shields.io/badge/pytest-32%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
-[Install on Ubuntu](#install-on-ubuntu) · [Import CSV banks](#import-csv-banks) · [Commands](#saved-messages-commands) · [Benchmarks](#benchmarks)
+[Roadmap](#roadmap) · [Flow](#message-flow) · [Install on Ubuntu](#install-on-ubuntu) · [Import CSV banks](#import-csv-banks) · [Commands](#saved-messages-commands) · [Benchmarks](#benchmarks)
+
+## Roadmap
+
+| Step | What to do | How to verify it |
+| --- | --- | --- |
+| 🛠️ Deploy | Install Quizbot on Ubuntu, configure the environment, and authenticate the Telethon session. | The `quiz_engine` service is active. |
+| 📋 Prepare | Import a reviewed CSV bank. Set an event context if you use multiple editions. | `/listcsv` shows your bank and `/test` returns the expected answer. |
+| 👥 Configure | Add the group ID and authorize the quiz host by numeric ID. Use the optional Aiogram panel to resolve a host's username. | `/admins` lists the host under the correct group. |
+| 👀 Preview | Send `/start` in Saved Messages or tap **Start Preview** in the panel. Have the host send a fresh `Q:` message. | The matched answer appears in Saved Messages. |
+| ✅ Operate | Enable group replies only with organizer authorization. Use **Emergency Stop** or `/stop` to pause monitoring. | `/status` shows the selected mode and reply group. |
+
+## Message flow
+
+```mermaid
+flowchart LR
+    CSV["Reviewed CSV"] --> Import["Saved Messages or Aiogram panel"]
+    Import --> Data["SQLite banks and RAM index"]
+    Host["Approved host sends Q:"] --> Listener["Telethon checks group, host, and freshness"]
+    Listener --> Match["Match using the active event context"]
+    Data --> Match
+    Match -->|Clear answer, preview mode| Preview["Private Saved Messages preview"]
+    Match -->|Clear answer, authorized reply mode| Reply["Reply in the configured group"]
+    Match -->|Missing or ambiguous| Skip["Skip and record the reason"]
+```
 
 ## What Quizbot does
 
@@ -124,7 +150,7 @@ On the first startup with event context support, SQLite adds the context table. 
 
 ## Credits and responsibility
 
-**Created by @shukla.** @shukla is not responsible for any misuse, Telegram account restrictions, disqualification from quizzes, or losses arising from the use of Quizbot. Operators are responsible for following Telegram’s terms and each quiz organizer’s rules.
+**Created by @shuklaji.** @shuklaji is not responsible for any misuse, Telegram account restrictions, disqualification from quizzes, or losses arising from the use of Quizbot. Operators are responsible for following Telegram’s terms and each quiz organizer’s rules.
 
 ## Optional Telegram control panel
 

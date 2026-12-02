@@ -1,3 +1,5 @@
+# Created by @shuklaji
+
 Telethon>=1.40,<2
 cryptg>=0.5,<1
 uvloop>=0.21,<1

@@ -1,3 +1,5 @@
+> Created by [@shuklaji](https://t.me/shuklaji).
+
 # Quizbot CSV specification
 
 ```csv

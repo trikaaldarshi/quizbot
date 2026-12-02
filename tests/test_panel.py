@@ -1,3 +1,5 @@
+# Created by @shuklaji
+
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -87,3 +89,14 @@ def test_existing_panel_submenu_icons_and_styles():
     assert rich_button("add_host").style == "success"
     assert rich_button("delete_bank").style == "danger"
     assert rich_button("home").style == "link"
+
+
+def test_start_article_credits_creator_in_telegram_quote():
+    from aiogram.types import InputRichBlockBlockQuotation
+
+    panel = Panel(Mock(), SimpleNamespace(owner=7), None)
+    panel.bot.send_rich_message = AsyncMock(return_value=SimpleNamespace(message_id=1))
+    uvloop.run(panel.navigate("home"))
+    content = panel.bot.send_rich_message.await_args.kwargs["rich_message"]
+    quote, = [block for block in content.blocks if isinstance(block, InputRichBlockBlockQuotation)]
+    assert quote.blocks[0].text[1].url == "https://t.me/shuklaji"

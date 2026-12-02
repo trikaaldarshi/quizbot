@@ -1,3 +1,5 @@
+> Created by [@shuklaji](https://t.me/shuklaji).
+
 # Quizbot development
 
 Quizbot consumes external question banks through `/addcsv` in Telegram Saved Messages. Keep document analysis and CSV authoring outside the application. The external prompt in `docs/CSV_GENERATION_PROMPT.md` is documentation.
