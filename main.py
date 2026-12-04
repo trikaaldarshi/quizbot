@@ -30,7 +30,8 @@ async def run(config, login):
     panel_token = os.environ.get("BOT_TOKEN") or os.environ.get("QUIZBOT_PANEL_TOKEN", "")
     client = None
     panel_task = stop_task = phone_login = None
-    log = EventLog((config.api_hash, panel_token))
+    env_session = os.environ.get("STRING_SESSION", "").strip()
+    log = EventLog((config.api_hash, panel_token, env_session))
     try:
         if login:
             client = make_client(str(config.state / "telegram"))
@@ -80,8 +81,15 @@ async def run(config, login):
             if owner is None or not 0 < owner < 2**52:
                 raise RuntimeError("Set OWNER_ID to your numeric Telegram user ID")
             vault = SessionVault(config.state, key)
-            if imported := vault.load():
+            if not env_session and (imported := vault.load()):
                 session = StringSession(imported)
+        if env_session:
+            try:
+                session = StringSession(env_session)
+                if session.auth_key is None:
+                    raise ValueError("Missing authorization key")
+            except Exception:
+                raise RuntimeError("STRING_SESSION must be a valid Telethon session string") from None
         client = make_client(session)
         try:
             async with asyncio.timeout(15):
@@ -107,6 +115,8 @@ async def run(config, login):
                 with os.fdopen(descriptor, "wb") as file:
                     file.write(Fernet.generate_key())
             vault = SessionVault(config.state, key_path.read_bytes())
+        if env_session and account:
+            vault.save(StringSession.save(client.session))
         owner_path.write_text(str(owner))
         storage = Storage(config.state / "quizbot.sqlite3")
         banks = await asyncio.to_thread(BankManager, storage)

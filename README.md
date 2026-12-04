@@ -183,3 +183,9 @@ sudo systemctl stop quiz_engine
 sudo bash -c 'set -a; source /etc/quizbot.env; set +a; exec runuser -u quizbot -- env QUIZBOT_STATE=/var/lib/quizbot /opt/quizbot/.venv/bin/python /opt/quizbot/main.py --login'
 sudo systemctl start quiz_engine
 ```
+
+## Login using an environment session
+
+Optionally set `STRING_SESSION` to an existing Telethon session string in the private environment file and restart the service. A nonempty value takes priority over the saved session. Quizbot checks its account against `OWNER_ID` when configured and saves the verified session encrypted on disk.
+
+Leave `STRING_SESSION` blank to use the saved session or **Login by Phone**. After switching accounts through phone login, clear the old environment string before restarting so it does not take priority again. Use a Telethon-format session string.

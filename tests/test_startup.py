@@ -48,3 +48,34 @@ def test_bad_encryption_key_fails_without_replacing_saved_session(tmp_path, monk
     with pytest.raises(SystemExit):
         uvloop.run(main.run(Config(123, "hash", tmp_path, 30), False))
     assert vault.path.read_bytes() == original
+
+
+def test_environment_string_session_is_loaded_and_saved(tmp_path, monkeypatch):
+    from telethon.crypto import AuthKey
+    from telethon.sessions import StringSession
+
+    session = StringSession()
+    session.set_dc(2, "149.154.167.51", 443)
+    session.auth_key = AuthKey(b"x" * 256)
+    value = session.save()
+    monkeypatch.setenv("BOT_TOKEN", "not-a-live-token")
+    monkeypatch.setenv("OWNER_ID", "7")
+    monkeypatch.setenv("STRING_SESSION", value)
+    monkeypatch.delenv("MINI_APP_SESSION_KEY", raising=False)
+
+    def factory(loaded, *args, **kwargs):
+        assert isinstance(loaded, StringSession)
+        assert loaded.save() == value
+        return SimpleNamespace(
+            session=loaded, connect=AsyncMock(),
+            get_me=AsyncMock(return_value=SimpleNamespace(id=7, bot=False)),
+            disconnect=AsyncMock(), add_event_handler=Mock(),
+        )
+
+    monkeypatch.setattr(main, "TelegramClient", factory)
+    from handlers import panel
+    async def run_panel(*args):
+        pass
+    monkeypatch.setattr(panel, "run_panel", run_panel)
+    uvloop.run(main.run(Config(123, "hash", tmp_path, 30), False))
+    assert SessionVault(tmp_path, (tmp_path / "session.key").read_bytes()).load() == value
