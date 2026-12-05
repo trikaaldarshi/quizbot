@@ -2,14 +2,15 @@
 
 import re
 import unicodedata
+from decimal import Decimal
 
 LETTER = r"[^\W\d_]"
 MARK = r"[\u0300-\u036f\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963]"
 WORD = rf"(?:{LETTER}{MARK}*)+"
-TOKEN = re.compile(rf"{WORD}(?:'{WORD})*|\d+(?:[.,:/-]\d+)*|[%$€£₹+−-]", re.UNICODE)
+TOKEN = re.compile(rf"{WORD}(?:'{WORD})*|\d+(?:[.,:/-]\d+)*(?:st|nd|rd|th)?|[%$€£₹+−<>=-]", re.UNICODE)
 DISTINCTIONS = {
     "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
-    "before", "after", "above", "below", "atleast", "atmost",
+    "<", ">", "=", "hours", "days", "weeks", "months", "south", "north", "asia", "africa", "where", "when", "before", "after", "above", "below", "atleast", "atmost",
     "individual", "team", "leaderboard", "bot", "bots", "zero", "fee", "free", "each", "minimum", "maximum", "min", "max", "total",
     "per", "spot", "futures", "maker", "taker", "usdt", "usdc", "start",
     "end", "eligible", "ineligible", "bonus", "bonuses", "cash", "trading",
@@ -18,8 +19,18 @@ DISTINCTIONS = {
 }
 
 
+def expand_number(match):
+    value = Decimal(match[1]) * (1000 if match[2] == "k" else 1000000)
+    return format(value, "f").split(".")[0] if value == value.to_integral() else format(value, "f")
+
+
 def normalize(value: str) -> str:
     value = unicodedata.normalize("NFKC", value).casefold().replace("’", "'")
+    value = re.sub(r"\bwhat['’]s\b", "what is", value)
+    value = re.sub(r"\bat least\b", "minimum", value)
+    value = re.sub(r"\bat most\b", "maximum", value)
+    value = re.sub(r"[‐‑‒–—−]", "-", value)
+    value = re.sub(r"\b(\d+(?:\.\d+)?)([km])\b", expand_number, value)
     value = re.sub(r"(?<!\d)\.(?=\d)", "0.", value)
     value = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", value)
     return " ".join(TOKEN.findall(value))

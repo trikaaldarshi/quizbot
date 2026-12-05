@@ -126,10 +126,10 @@ class PhoneLogin:
             user = await self.client.sign_in(self.phone, code, phone_code_hash=self.code_hash)
         else:
             user = await self.client.sign_in(password=value)
-        if user is None or user.bot or user.id != self.owner:
+        if user is None or user.bot:
             await self.client.log_out()
             await self.clear()
-            return "This account does not match the configured owner."
+            return "A Telegram user account is required."
         candidate = self.client
         self.vault.save(candidate.session.save())
         await self.activate(candidate)

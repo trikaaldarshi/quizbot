@@ -2,6 +2,9 @@
 
 import asyncio
 import hashlib
+import os
+from core.normalizer import normalize
+from core.retrieval import tokens, constraints
 import re
 import time
 from datetime import UTC, datetime
@@ -27,6 +30,12 @@ def compile_question_format(value):
             pattern += "[1-9][0-9]*" + re.escape(after)
         if template[-1].isalnum() or template.endswith("{n}"):
             pattern += r"(?=\s)"
+        if template.casefold() == "q{n}:":
+            separator = r"[:;,'’\-–—−]"
+            number = r"(?:[1-9][0-9]*|\(\s*[1-9][0-9]*\s*\))"
+            pattern = rf"q\s*{number}(?:\s*{separator}\s*|\s+)"
+        elif template.casefold() == "q:":
+            pattern = r"q(?:\s*[:;,'’\-–—−]\s*|\s+(?=[^\W\d_]))"
         patterns.append(pattern)
     return " | ".join(templates), re.compile(
         r"^\s*(?:" + "|".join(patterns) + r")\s*(.+)$", re.IGNORECASE | re.DOTALL
@@ -77,6 +86,8 @@ class Listener:
 
     async def handle(self, event):
         generation = self.generation
+        if getattr(getattr(event, "sender", None), "bot", False):
+            return
         if not self.allowed(event, generation):
             return
         # Record non-question edits too, so they can invalidate a pending revision.
@@ -91,19 +102,20 @@ class Listener:
                 return
             now = time.time()
             if now - self.last_cleanup >= 3600:
-                with self.storage.connect() as db:
-                    db.execute("DELETE FROM messages WHERE observed_at < ?",
-                               (int(now) - max(86400, self.max_age + 60),))
+                await asyncio.to_thread(self.storage.cleanup_messages, int(now) - max(86400, self.max_age + 60))
                 self.last_cleanup = now
-            if not self.storage.record(*coordinates, int(now), fingerprint):
+            if not await asyncio.to_thread(self.storage.record, *coordinates, int(now), fingerprint):
                 self.log.event("duplicate", chat_id=event.chat_id, message_id=event.id)
                 return
         if not prefix or not (question := prefix[1].strip()):
             return
         matcher = self.banks.matcher
         result = matcher.match(question, self.context)
-        self.log.event("match", chat_id=event.chat_id, message_id=event.id, question=question,
-                       answer=result.answer, method=result.method, reason=result.reason,
+        self.log.event("match", chat_id=event.chat_id, message_id=event.id, question=question if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else "[disabled]",
+                       answer=result.answer if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else "[disabled]",
+                       normalized=normalize(question) if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else "[disabled]",
+                       constraints=constraints(tokens(question)) if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else (),
+                       candidates=result.candidate_count, elapsed_ms=result.elapsed_ns / 1000000, method=result.method, reason=result.reason,
                        banks=result.banks, score=result.score, elapsed_ns=result.elapsed_ns)
         if result.answer is None:
             return
@@ -120,7 +132,11 @@ class Listener:
                     destination = await event.get_input_chat()
                 if matcher is not self.banks.matcher or not self.allowed(event, generation):
                     return
-                if not self.storage.reserve(*coordinates, fingerprint):
+                async with self.lock:
+                    if not await asyncio.to_thread(self.storage.reserve, *coordinates, fingerprint):
+                        return
+                if not self.allowed(event, generation) or matcher is not self.banks.matcher:
+                    await asyncio.to_thread(self.storage.release, *coordinates, fingerprint)
                     return
                 try:
                     if self.mode == "reply":
@@ -131,7 +147,7 @@ class Listener:
                     return
                 except FloodWaitError as exc:
                     self.resume_at = time.monotonic() + exc.seconds
-                    self.storage.release(*coordinates, fingerprint)
+                    await asyncio.to_thread(self.storage.release, *coordinates, fingerprint)
                     self.log.event("flood_wait", seconds=exc.seconds)
                 except Exception as exc:
                     self.log.event("send_outcome_unknown", error_type=type(exc).__name__,

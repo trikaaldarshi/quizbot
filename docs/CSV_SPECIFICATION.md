@@ -28,3 +28,14 @@ In the bot, open **Event Context → Set Context** and send `Spot Trading Arena 
 Unqualified questions try the active event first, then records lacking one or both event fields. A conflict within the active event remains ambiguous. Without an active context, all banks participate. For an explicit event, prefix the question with `CATEGORY EVENT_VERSION:`, for example `Spot Trading Arena 2026-07: Leaderboard pool?`. This overrides the active context and restricts retrieval to the referenced event. Use the CSV category and version names in explicit references.
 
 [Import template](../examples/template.csv) · [Canonical 14-question compatibility bank from PR #1](../examples/bybit-spot-trading-arena-quiz.csv)
+
+
+## Permanent banks and offline retrieval
+
+The headers and stored question/answer text remain unchanged. Upload through the bot or use `/addcsv` in the connected userbot account’s Saved Messages, as a document caption or reply to a document. Both paths use the same parser and atomic bank manager.
+
+Use **Fixed Terms** to upload general knowledge that should remain searchable during campaign context selection. This records bank-level metadata using the `[Fixed Terms] ` name prefix. No category, answer or source field is rewritten. Such banks are searched independently of the active campaign. Use **Question Banks → Delete Bank** to remove them. General banks uploaded normally may also use `category=General Knowledge` with an empty event_version for context fallback.
+
+Use reviewed aliases for abbreviations and short questions. The abbreviation index derives keys only from externally supplied definition questions with uppercase acronyms. It never generates expansions. The semantic candidate index precomputes synonym tokens, task IDs, rank intervals, numerical constraints, scope membership and BM25 statistics. Multiple candidate answers remain ambiguous. Exclusion indicators constrain approximate matching while exact and alias lookup preserve their documented behavior.
+
+Known dynamic-price queries containing current/live/today/now are rejected. CSV authors must omit undated dynamic market facts. This finite wording guard cannot detect every stale fact. Historical dated information should identify its date and source.

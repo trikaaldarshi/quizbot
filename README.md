@@ -107,7 +107,7 @@ Successful login saves an encrypted session on the VPS and returns monitoring to
 
 ### 🔑 Environment session
 
-Optionally set `STRING_SESSION` to an existing Telethon session string in the private environment file and restart the service. A nonempty value takes priority over the saved session. Quizbot checks its account against `OWNER_ID` when configured and saves the verified session encrypted on disk.
+Optionally set `STRING_SESSION` to an existing Telethon session string in the private environment file and restart the service. A nonempty value takes priority over the saved session. Quizbot verifies that the session belongs to a Telegram user account and saves it encrypted on disk. `OWNER_ID` identifies the bot controller independently of the userbot account.
 
 Leave `STRING_SESSION` blank to use the saved session or **Login by Phone**. After switching accounts through phone login, clear the old environment string before restarting so it does not take priority again. Use a Telethon-format session string.
 
@@ -158,7 +158,7 @@ Send `/start` in the private bot chat to open the control panel. Each /start sen
 
 Use **Question Format → Change Format** to set a literal prefix. Enter `Ques {n}: | Question:` to accept both `Ques 12:` and `Question:`. The `{n}` placeholder matches any positive question number. Changes apply to all monitored groups immediately and survive restarts. **Reset Default** restores `Q{n}: | Q:`.
 
-Use **Groups → Enable Group Replies** only with organizer authorization. Saved Messages commands have been retired.
+Use **Groups → Enable Group Replies** only with organizer authorization. Saved Messages supports `/addcsv` as the caption of a CSV upload or as a reply to an existing document. Use the userbot account’s own Saved Messages.
 The owner can grant operator access with `/addsudo USER_ID` and revoke it with `/rmsudo USER_ID` in the private bot chat. Sudo users open their own control panel with `/start`. Private quiz previews go to the owner.
 
 ## Setup inputs in the bot
@@ -219,7 +219,7 @@ The full-match rows measure local normalization and matching. Telegram delivery 
 
 ## Run the tests
 
-The latest run passed all 66 tests. Reproduce the tests and benchmark from the repository root.
+See the upgrade report for the latest verified test results. Reproduce the tests and benchmark from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -259,3 +259,20 @@ On the first startup with event context support, SQLite adds the context table. 
 > Created by [@shuklaji](https://t.me/shuklaji).
 
 @shuklaji is not responsible for misuse, Telegram account restrictions, quiz disqualification, or losses arising from use. Operators are responsible for following Telegram’s terms and the organizer’s rules.
+
+
+## Offline engine upgrade
+
+`OWNER_ID` is the person controlling the private bot. The phone login or `STRING_SESSION` may belong to a different Telegram user account. Only the owner can replace that account. Preview delivery continues to use OWNER_ID.
+
+**Fixed Terms** accepts externally authored CSV banks for FUD, FOMO, DCA and other static knowledge. Use question/answer and reviewed aliases. It preserves supplied fields and keeps these banks searchable under any active campaign context. **Question Banks → Delete Bank** removes the selected bank from SQLite and the live RAM index.
+
+Open **Settings → Groups** and enter an ID or username, or choose **Select Group** for Telegram’s native picker. Confirm once, then open **Quiz Hosts**. Host entry uses the selected group automatically. Existing `GROUP_ID USER_ID` inputs remain supported. **Select Hosts** requests up to ten users through Telegram. Numeric IDs remain stable when usernames change. Membership is checked when Telegram permits it and an unavailable check is shown explicitly. `/dialogs` provides a paginated accessible-group fallback, with `/nextgroups` for more results. Existing hosts are retained when switching groups.
+
+Administrative output is copyable. **Status & Logs → Recent Logs** formats events for reading and **Raw JSON Logs** retains machine-readable diagnostics. Set `QUIZBOT_DIAGNOSTICS=1` in the private service environment and restart for detailed question/answer diagnostics. Detailed logs are visible to authorized sudo operators and the VPS service log. The default logs contain matching metadata without question/answer content.
+
+Answers come exclusively from local imported banks. The matcher performs no network requests. Telegram operations still require connectivity. Supported shorthand uses deterministic English/Hinglish substitutions and indexed task/rank constraints. Unknown or ambiguous input returns NO_ANSWER. Add reviewed aliases to cover campaign-specific wording.
+
+See [implementation and validation report](docs/OFFLINE_UPGRADE.md) and [raw benchmark measurements](docs/benchmark_results.json).
+
+Default question detection accepts `Q1:`, `Q (2) ;`, `Q3,`, `Q4—`, `Q5'` and `Q6 question text`. Spaces and parentheses around the number are supported. Configure other words such as `Ques` or `Question` through **Question Format**.

@@ -49,10 +49,8 @@ async def run(config, login):
                 key = key_path.read_bytes()
             account = await client.get_me()
             expected = os.environ.get("OWNER_ID") or os.environ.get("MINI_APP_OWNER_ID")
-            if expected and account.id != int(expected):
-                raise RuntimeError("Login account does not match OWNER_ID")
             SessionVault(config.state, key).save(StringSession.save(client.session))
-            (config.state / "owner.id").write_text(str(account.id))
+            (config.state / "owner.id").write_text(str(expected or account.id))
             print("Telegram session authenticated and encrypted session updated.")
             return
         if not panel_token:
@@ -100,8 +98,8 @@ async def run(config, login):
                 raise
             account = None
             log.event("session_unavailable", error_type=type(exc).__name__)
-        if account and (account.bot or (owner and account.id != owner)):
-            raise RuntimeError("The configured session does not belong to the Quizbot owner")
+        if account and account.bot:
+            raise RuntimeError("The configured session must be a Telegram user account")
         if not account and not owner:
             raise RuntimeError("Set OWNER_ID to your numeric Telegram ID for first-time bot login")
         owner = owner or account.id
@@ -130,8 +128,30 @@ async def run(config, login):
                 except Exception as exc:
                     log.event("event_error", error_type=type(exc).__name__)
 
+        async def on_saved(event):
+            if not event.out or event.chat_id != (await event.client.get_me()).id:
+                return
+            if not (event.raw_text or "").startswith("/addcsv"):
+                return
+            from handlers.csv_import import parse_csv
+            document = event.message if event.document else await event.get_reply_message()
+            if document is None or not document.document:
+                await event.reply("Reply to a CSV document with /addcsv, or upload it with /addcsv as caption.")
+                return
+            if document.document.size > 20 * 1024 * 1024:
+                await event.reply("CSV limit is 20 MiB.")
+                return
+            try:
+                content = await event.client.download_media(document, bytes)
+                entries = await asyncio.to_thread(parse_csv, content)
+                result = await asyncio.to_thread(banks.add, "Saved Messages CSV", entries)
+                await event.reply(f"Bank {result[0]} imported. Saved {result[1]}, duplicates {result[2]}, conflicts {result[3]}.")
+            except (ValueError, UnicodeError) as exc:
+                await event.reply(f"CSV rejected: {exc}")
+
         def attach(session_client):
             session_client.add_event_handler(on_group, events.NewMessage())
+            session_client.add_event_handler(on_saved, events.NewMessage(outgoing=True, pattern=r"^/addcsv(?:\s|$)"))
             session_client.add_event_handler(on_group, events.MessageEdited())
 
         async def activate(candidate):

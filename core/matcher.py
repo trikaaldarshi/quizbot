@@ -2,13 +2,14 @@
 
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import perf_counter_ns
 from types import MappingProxyType
 
 from rapidfuzz.fuzz import ratio
 
 from core.normalizer import normalize, signature
+from core.retrieval import Retrieval, tokens, constraints
 from database.models import Entry
 
 STOP_WORDS = frozenset("what which who how when where is are the a an of in for does do be will to ka ki ke hai kya kitna".split())
@@ -37,6 +38,7 @@ class Match:
     banks: tuple[int, ...] = ()
     score: float | None = None
     entries: tuple[int, ...] = ()
+    candidate_count: int = 0
 
 
 def contains(text: str, phrase: str) -> bool:
@@ -47,6 +49,8 @@ class Matcher:
     def __init__(self, entries=()):
         exact, aliases, terms = defaultdict(list), defaultdict(list), defaultdict(list)
         scopes = set()
+        records = []
+        self.abbreviations = defaultdict(list)
         for entry_id, bank_id, entry in entries:
             key = normalize(entry.question)
             words = frozenset(key.split())
@@ -57,6 +61,10 @@ class Matcher:
             record = Record(bank_id, entry_id, entry, key, words - STOP_WORDS,
                             signature(key.split()), keywords, tuple(map(normalize, entry.exclude)),
                             category, version)
+            if re.search(r"\b(mean|meaning|stand|full form|abbreviation)\b", key):
+                for acronym in re.findall(r"\b[A-Z][A-Z0-9]{1,7}\b", entry.question):
+                    self.abbreviations[normalize(acronym)].append(record)
+            records.append(record)
             exact[key].append(record)
             for alias in set(map(normalize, entry.aliases)) - {key}:
                 aliases[alias].append(record)
@@ -68,6 +76,8 @@ class Matcher:
             for mapping in (exact, aliases, terms)
         )
 
+        self.retrieval = Retrieval(records)
+        self.scope_labels = {f"{category} {version}": (category, version) for category, version in scopes}
         self.scopes = tuple(sorted(
             ((f"{category} {version} ", category, version) for category, version in scopes),
             key=lambda scope: (-len(scope[0]), scope[0]),
@@ -75,10 +85,17 @@ class Matcher:
 
     def match(self, question: str, active_context: tuple[str, str] | None = None) -> Match:
         started = perf_counter_ns()
+        if getattr(self, "fixed", None) is not None:
+            fixed = self.fixed.match(question)
+            if fixed.answer is not None or fixed.reason == "ambiguous":
+                return fixed
         key = normalize(question)
-        for prefix, category, version in self.scopes:
-            if key.startswith(prefix):
-                return self._match(key[len(prefix):], started, (category, version), full_key=key)
+        if re.search(r"\b(current|live|today|now)\b", key) and re.search(r"\b(price|funding rate|market cap)\b", key):
+            return Match("none", "dynamic_data", perf_counter_ns() - started)
+        label, separator, body = question.partition(":")
+        if separator and normalize(label) in self.scope_labels:
+            category, version = self.scope_labels[normalize(label)]
+            return self._match(normalize(body), started, (category, version), full_key=key)
 
         active = tuple(map(normalize, active_context)) if active_context else None
         label, separator, _ = question.partition(":")
@@ -87,7 +104,7 @@ class Matcher:
             categories = {category for _, category, _ in self.scopes}
             if active:
                 categories.add(active[0])
-            if (any(label.startswith(f"{category} ") for category in categories)
+            if (len(label.split()) >= 2 or any(label.startswith(f"{category} ") for category in categories)
                     or re.search(r" \d{4}(?:-\d{2}){1,2}$", label)):
                 return Match("none", "unknown_event", perf_counter_ns() - started)
 
@@ -101,8 +118,8 @@ class Matcher:
     def _match(self, key, started, scope=None, *, full_key=None, legacy=False):
         def in_scope(row):
             if legacy:
-                return ((not row.category or row.category == scope[0])
-                        and (not row.version or row.version == scope[1]))
+                return (row.category in {"fixed terms", "general knowledge"} or ((not row.category or row.category == scope[0])
+                        and (not row.version or row.version == scope[1])))
             return scope is None or (row.category, row.version) == scope
 
         exact = self.exact.get(key, ())
@@ -113,18 +130,43 @@ class Matcher:
         if scope is not None:
             exact = tuple(row for row in exact if in_scope(row))
             aliases = tuple(row for row in aliases if in_scope(row))
+        if not exact and not aliases:
+            abbreviations = tuple(row for row in self.abbreviations.get(key, ()) if in_scope(row))
+            if abbreviations:
+                return self._resolve([(row, "abbreviation", 100.0, True) for row in abbreviations], started)
         if exact or aliases:
             rows = [(row, "exact", None, True) for row in exact]
             rows.extend((row, "alias", None, True) for row in aliases)
             return self._resolve(rows, started)
+
+        query, semantic_rows, count = self.retrieval.candidates(key)
+        semantic = []
+        for row, variants in semantic_rows:
+            if not in_scope(row):
+                continue
+            for variant in variants:
+                if (len(query) >= 2 and (len(key.split()) < len(row.key.split()) - 1 or constraints(query)[0] is not None) and self.retrieval.compatible(query, variant)
+                        and {t for t in query if not t[0].isdigit()} <= set(variant)
+                        and not any(contains(key, e) for e in row.exclusions)):
+                    semantic.append((row, "intent", 100.0, True))
+                    break
+        if semantic:
+            return replace(self._resolve(semantic, started), candidate_count=count)
 
         words = frozenset(key.split())
         protected = signature(key.split())
         context = words - STOP_WORDS
         candidates = {}
         for word in context:
-            for record in self.terms.get((protected, word), ()):
+            posting = self.terms.get((protected, word), ())
+            if len(posting) > 256:
+                return Match("none", "candidate_limit", perf_counter_ns() - started,
+                             candidate_count=len(posting))
+            for record in posting:
                 candidates[record.entry_id] = record
+            if len(candidates) > 256:
+                return Match("none", "candidate_limit", perf_counter_ns() - started,
+                             candidate_count=len(candidates))
         plausible = []
         for record in candidates.values():
             if not in_scope(record):
@@ -142,7 +184,7 @@ class Matcher:
             # Exclusions indicate competing intent. Require stronger evidence
             # before answering while keeping the candidate for ambiguity checks.
             plausible.append((record, method, score, not exclusion_hits or score >= 97))
-        return self._resolve(plausible, started)
+        return replace(self._resolve(plausible, started), candidate_count=len(candidates))
 
     @staticmethod
     def _resolve(rows, started):
@@ -156,7 +198,7 @@ class Matcher:
         rows = [row for row in rows if row[3]]
         if not rows:
             return Match("none", "competing_context", perf_counter_ns() - started)
-        priority = {"exact": 3, "alias": 2, "keyword": 1, "fuzzy": 0}
+        priority = {"exact": 3, "alias": 2, "keyword": 1, "fuzzy": 0, "intent": 1, "abbreviation": 2}
         row, method, score, _ = max(rows, key=lambda item: (priority[item[1]], item[2] or 0))
         return Match(method, "matched", perf_counter_ns() - started,
-                     row.entry.answer, banks, score, entries)
+                     row.entry.answer, banks, score, entries, len(rows))

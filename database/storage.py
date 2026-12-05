@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS active_context (
     id INTEGER PRIMARY KEY CHECK (id=1), category TEXT NOT NULL, event_version TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS groups (id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS group_details (
+    id INTEGER PRIMARY KEY REFERENCES groups ON DELETE CASCADE,
+    title TEXT NOT NULL, username TEXT NOT NULL, accessible INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS selected_group (
+    id INTEGER PRIMARY KEY CHECK(id=1), group_id INTEGER NOT NULL REFERENCES groups
+);
 CREATE TABLE IF NOT EXISTS hosts (
     group_id INTEGER NOT NULL REFERENCES groups, user_id INTEGER NOT NULL,
     PRIMARY KEY (group_id, user_id)
@@ -98,12 +105,37 @@ class Storage:
                         event_version=excluded.event_version
                     """, context)
 
+    def selected_group(self):
+        with self.connect() as db:
+            row = db.execute("SELECT group_id FROM selected_group WHERE id=1").fetchone()
+        return row[0] if row else None
+
+    def group_label(self):
+        with self.connect() as db:
+            row = db.execute("SELECT d.id,d.title,d.username,d.accessible FROM selected_group s "
+                             "JOIN group_details d ON d.id=s.group_id WHERE s.id=1").fetchone()
+        if row is None:
+            return "None"
+        identifier, title, username, accessible = row
+        return f"{title} ({identifier}) @{username or 'none'}; access verified at selection: {bool(accessible)}"
+
+    def select_group(self, identifier, title, username):
+        with self.connect() as db:
+            db.execute("INSERT OR IGNORE INTO groups VALUES (?)", (identifier,))
+            db.execute("INSERT OR REPLACE INTO group_details VALUES (?,?,?,1)",
+                       (identifier, title, username or ""))
+            db.execute("INSERT OR REPLACE INTO selected_group VALUES (1,?)", (identifier,))
+
     def hosts(self):
         with self.connect() as db:
             groups = {group: set() for group, in db.execute("SELECT id FROM groups")}
             for group, user in db.execute("SELECT group_id,user_id FROM hosts"):
                 groups[group].add(user)
         return groups
+
+    def cleanup_messages(self, cutoff):
+        with self.connect() as db:
+            db.execute("DELETE FROM messages WHERE observed_at < ?", (cutoff,))
 
     def record(self, chat, message, revision, now, fingerprint=""):
         with self.connect() as db:
