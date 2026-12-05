@@ -11,7 +11,7 @@
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
-![Python test suite](https://img.shields.io/badge/pytest-78%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-100%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
 [🗺️ Roadmap](#roadmap) · [🛠️ Install](#install-on-ubuntu) · [🔐 Login](#login-methods) · [🤖 Bot commands](#bot-commands) · [🎛️ Controls](#bot-controls) · [💻 SSH commands](#ssh-service-commands) · [📥 CSV](#import-csv-banks)
 
@@ -276,3 +276,6 @@ Answers come exclusively from local imported banks. The matcher performs no netw
 See [implementation and validation report](docs/OFFLINE_UPGRADE.md) and [raw benchmark measurements](docs/benchmark_results.json).
 
 Default question detection accepts `Q1:`, `Q (2) ;`, `Q3,`, `Q4—`, `Q5'` and `Q6 question text`. Spaces and parentheses around the number are supported. Configure other words such as `Ques` or `Question` through **Question Format**.
+
+
+The candidate-retrieval follow-up fixes qualification/volume paraphrases using hard constraints and weighted lexical retrieval. See [actual-bank tests and separate query-class benchmarks](docs/PARAPHRASE_MATCHING.md). The complete run with the supplied CSV passed 100 tests. PR #5 remains draft pending live Telegram and reliability verification.

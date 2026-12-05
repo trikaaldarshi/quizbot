@@ -12,6 +12,7 @@ DISTINCTIONS = {
     "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
     "<", ">", "=", "hours", "days", "weeks", "months", "south", "north", "asia", "africa", "where", "when", "before", "after", "above", "below", "atleast", "atmost",
     "individual", "team", "leaderboard", "bot", "bots", "zero", "fee", "free", "each", "minimum", "maximum", "min", "max", "total",
+    "swap", "lightweight", "middleweight", "heavyweight", "squad",
     "per", "spot", "futures", "maker", "taker", "usdt", "usdc", "start",
     "end", "eligible", "ineligible", "bonus", "bonuses", "cash", "trading",
     "not", "no", "never", "without", "except", "non", "nahi", "nahin",

@@ -1,0 +1,163 @@
+{
+  "baseline_commit": "1a324b6",
+  "before": {
+    "csv_sha256": "1b8dc96e8f57c3f6800be37db66e61d41e9e43fa407843492772b0102f51c43d",
+    "rows": 372,
+    "aliases": 1860,
+    "event_scopes": 46,
+    "groups": {
+      "direct": {
+        "unique_cases": 4464,
+        "samples": 44640,
+        "p50_ms": 0.012699,
+        "p95_ms": 0.018477,
+        "p99_ms": 0.027591,
+        "accuracy": 1.0,
+        "false_positive_rate": 0.0,
+        "unmatched_positive_rate": 0.0,
+        "no_answer_rate": 0.0,
+        "methods": {
+          "exact": 7440,
+          "alias": 37200
+        }
+      },
+      "intent": {
+        "unique_cases": 22,
+        "samples": 220,
+        "p50_ms": 0.043480000000000005,
+        "p95_ms": 0.056814,
+        "p99_ms": 0.063375,
+        "accuracy": 1.0,
+        "false_positive_rate": 0.0,
+        "unmatched_positive_rate": 0.0,
+        "no_answer_rate": 0.0,
+        "methods": {
+          "intent": 220
+        }
+      },
+      "paraphrased": {
+        "unique_cases": 754,
+        "samples": 7540,
+        "p50_ms": 0.0877405,
+        "p95_ms": 0.140389,
+        "p99_ms": 0.189683,
+        "accuracy": 0.4946949602122016,
+        "false_positive_rate": 0.0,
+        "unmatched_positive_rate": 0.5053050397877984,
+        "no_answer_rate": 0.5053050397877984,
+        "methods": {
+          "keyword": 3730,
+          "none": 3810
+        }
+      },
+      "ambiguous": {
+        "unique_cases": 3,
+        "samples": 30,
+        "p50_ms": 0.10347400000000001,
+        "p95_ms": 0.135082,
+        "p99_ms": 0.141581,
+        "accuracy": 0.0,
+        "false_positive_rate": 1.0,
+        "unmatched_positive_rate": null,
+        "no_answer_rate": 0.0,
+        "methods": {
+          "intent": 30
+        }
+      },
+      "unmatched": {
+        "unique_cases": 12,
+        "samples": 120,
+        "p50_ms": 0.060955999999999996,
+        "p95_ms": 0.277985,
+        "p99_ms": 0.282862,
+        "accuracy": 1.0,
+        "false_positive_rate": 0.0,
+        "unmatched_positive_rate": null,
+        "no_answer_rate": 1.0,
+        "methods": {
+          "none": 120
+        }
+      }
+    }
+  },
+  "after": {
+    "csv_sha256": "1b8dc96e8f57c3f6800be37db66e61d41e9e43fa407843492772b0102f51c43d",
+    "rows": 372,
+    "aliases": 1860,
+    "event_scopes": 46,
+    "groups": {
+      "direct": {
+        "unique_cases": 4464,
+        "samples": 44640,
+        "p50_ms": 0.012769,
+        "p95_ms": 0.018217,
+        "p99_ms": 0.029554,
+        "accuracy": 1.0,
+        "false_positive_rate": 0.0,
+        "unmatched_positive_rate": 0.0,
+        "no_answer_rate": 0.0,
+        "methods": {
+          "exact": 7440,
+          "alias": 37200
+        }
+      },
+      "intent": {
+        "unique_cases": 22,
+        "samples": 220,
+        "p50_ms": 0.049554,
+        "p95_ms": 0.068002,
+        "p99_ms": 0.114771,
+        "accuracy": 1.0,
+        "false_positive_rate": 0.0,
+        "unmatched_positive_rate": 0.0,
+        "no_answer_rate": 0.0,
+        "methods": {
+          "intent": 220
+        }
+      },
+      "paraphrased": {
+        "unique_cases": 754,
+        "samples": 7540,
+        "p50_ms": 0.068943,
+        "p95_ms": 0.114741,
+        "p99_ms": 0.16088,
+        "accuracy": 1.0,
+        "false_positive_rate": 0.0,
+        "unmatched_positive_rate": 0.0,
+        "no_answer_rate": 0.0,
+        "methods": {
+          "keyword": 3730,
+          "intent": 3810
+        }
+      },
+      "ambiguous": {
+        "unique_cases": 3,
+        "samples": 30,
+        "p50_ms": 0.1507045,
+        "p95_ms": 0.171626,
+        "p99_ms": 0.188061,
+        "accuracy": 1.0,
+        "false_positive_rate": 0.0,
+        "unmatched_positive_rate": null,
+        "no_answer_rate": 1.0,
+        "methods": {
+          "none": 30
+        }
+      },
+      "unmatched": {
+        "unique_cases": 12,
+        "samples": 120,
+        "p50_ms": 0.0895635,
+        "p95_ms": 0.162112,
+        "p99_ms": 0.184836,
+        "accuracy": 1.0,
+        "false_positive_rate": 0.0,
+        "unmatched_positive_rate": null,
+        "no_answer_rate": 1.0,
+        "methods": {
+          "none": 120
+        }
+      }
+    }
+  }
+}

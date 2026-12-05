@@ -2,6 +2,8 @@
 
 # Offline engine upgrade validation
 
+The authoritative CSV has now been supplied and tested. See [the current paraphrase follow-up](PARAPHRASE_MATCHING.md) for the fixed Task 2 failure, 100-test run and separate query-class benchmarks. The initial report below records the earlier 1a324b6 validation stage.
+
 This upgrade builds on main commit `528c8a5`. PRs 1–4 were reviewed as merged history. The change preserves the external CSV importer and eight headers, SQLite persistence, atomic RAM replacement, existing menu colors/custom emoji and organizer-authorized group replies. OWNER_ID controls the bot independently of the Telethon account identity.
 
 ## Production failures and evidence

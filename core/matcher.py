@@ -9,7 +9,7 @@ from types import MappingProxyType
 from rapidfuzz.fuzz import ratio
 
 from core.normalizer import normalize, signature
-from core.retrieval import Retrieval, tokens, constraints
+from core.retrieval import Retrieval, tokens, constraints, requested_attributes
 from database.models import Entry
 
 STOP_WORDS = frozenset("what which who how when where is are the a an of in for does do be will to ka ki ke hai kya kitna".split())
@@ -139,19 +139,33 @@ class Matcher:
             rows.extend((row, "alias", None, True) for row in aliases)
             return self._resolve(rows, started)
 
-        query, semantic_rows, count = self.retrieval.candidates(key)
+        query, semantic_rows, count = self.retrieval.candidates(key, scope, legacy)
         semantic = []
+        query_text = " ".join(sorted(set(query)))
+        task = constraints(query)[0]
+        contextual = scope is not None or self.retrieval.explicit_category(key) is not None
         for row, variants in semantic_rows:
-            if not in_scope(row):
+            if not in_scope(row) or not query:
                 continue
-            for variant in variants:
-                if (len(query) >= 2 and (len(key.split()) < len(row.key.split()) - 1 or constraints(query)[0] is not None) and self.retrieval.compatible(query, variant, scoped=scope is not None)
-                        and {t for t in query if not t[0].isdigit()} <= set(variant)
-                        and not any(contains(key, e) for e in row.exclusions)):
-                    semantic.append((row, "intent", 100.0, True))
-                    break
+            literal_score = ratio(key, row.key)
+            use_intent = (len(key.split()) < len(row.key.split()) - 1
+                          or task is not None or literal_score < 88)
+            if not use_intent or any(contains(key, phrase) for phrase in row.exclusions):
+                continue
+            keyword_hits = sum(contains(key, phrase) for phrase in row.keywords)
+            method = "keyword" if keyword_hits >= 2 and literal_score >= 65 else "intent"
+            for variant_number, variant in enumerate(variants):
+                compatible = self.retrieval.compatible(query, variant, scoped=contextual)
+                supported = self._lexical_support(query, variant, scoped=contextual)
+                if compatible and supported:
+                    representation = self.retrieval.variant_texts[row.entry_id][variant_number]
+                    score = 80 + 20 * ratio(query_text, representation) / 100
+                    semantic.append((row, method, score, True))
         if semantic:
-            return replace(self._resolve(semantic, started), candidate_count=count)
+            return replace(self._resolve_semantic(semantic, started), candidate_count=count)
+
+        if task is not None:
+            return Match("none", "unmatched", perf_counter_ns() - started, candidate_count=count)
 
         words = frozenset(key.split())
         protected = signature(key.split())
@@ -185,6 +199,34 @@ class Matcher:
             # before answering while keeping the candidate for ambiguity checks.
             plausible.append((record, method, score, not exclusion_hits or score >= 97))
         return replace(self._resolve(plausible, started), candidate_count=len(candidates))
+
+    @classmethod
+    def _resolve_semantic(cls, rows, started):
+        best = {}
+        for row in rows:
+            answer = row[0].entry.answer
+            if answer not in best or row[2] > best[answer][2]:
+                best[answer] = row
+        ranked = sorted(best.values(), key=lambda row: -row[2])
+        if ranked[0][2] < 88:
+            return Match("none", "low_confidence", perf_counter_ns() - started)
+        if len(ranked) > 1:
+            if ranked[0][2] - ranked[1][2] < 8:
+                return cls._resolve(rows, started)
+            return cls._resolve([ranked[0]], started)
+        return cls._resolve(rows, started)
+
+    @staticmethod
+    def _lexical_support(query, variant, scoped=False):
+        content = {term for term in query if not term[0].isdigit()}
+        if len(content) < 2:
+            return scoped and (content == set(variant) or bool(requested_attributes(query)) and content <= set(variant))
+        supporting = {"necessary", "requirement", "required", "qualify", "qualifying"} if "volume" in content else set()
+        evidence = content - supporting
+        overlap = evidence & set(variant)
+        # Unknown lexical evidence still reduces confidence. A small amount of
+        # conversational variation is allowed after mandatory fields agree.
+        return len(overlap) >= 2 and len(overlap) / max(len(evidence), 1) >= .90
 
     @staticmethod
     def _resolve(rows, started):

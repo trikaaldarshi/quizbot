@@ -39,3 +39,8 @@ Use **Fixed Terms** to upload general knowledge that should remain searchable du
 Use reviewed aliases for abbreviations and short questions. The abbreviation index derives keys only from externally supplied definition questions with uppercase acronyms. It never generates expansions. The semantic candidate index precomputes synonym tokens, task IDs, rank intervals, numerical constraints, scope membership and BM25 statistics. Multiple candidate answers remain ambiguous. Exclusion indicators constrain approximate matching while exact and alias lookup preserve their documented behavior.
 
 Known dynamic-price queries containing current/live/today/now are rejected. CSV authors must omit undated dynamic market facts. This finite wording guard cannot detect every stale fact. Historical dated information should identify its date and source.
+
+
+## Paraphrase retrieval
+
+Questions and aliases retain direct lookup precedence. Approximate retrieval separates campaign/scope, task/track, ranks, requested attributes and other factual constraints from supporting wording. Volume qualification phrases can express a minimum-volume requirement. Eligibility questions retain their separate meaning. Additional conversational terms vote for candidates through weighted postings instead of imposing an all-token intersection. Unknown or conflicting hard fields still abstain. See [matching validation](PARAPHRASE_MATCHING.md) for scoring and limits. The CSV contract and supplied entry text remain unchanged.

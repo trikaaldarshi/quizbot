@@ -14,3 +14,6 @@ Run `python -m pytest -q` before publishing changes.
 Preserve the eight-column CSV contract and external text. Fixed Terms uploads mark bank metadata through the bank name, without editing CSV entries. OWNER_ID controls the bot independently of the Telethon account identity. Group/user picker requests must be validated with the userbot before group selection. Keep control output copyable and keep credentials out of diagnostics.
 
 Benchmark changes with `python -m benchmarks.benchmark_offline --size 50000`. Report synthetic results separately from production coverage. Do not infer missing campaign answers.
+
+
+Keep structured constraints independent of lexical retrieval. Do not repair paraphrases by weakening task, track, rank, attribute or scope checks. Run the external regression suite with QUIZBOT_COMPAT_CSV when the supplied bank is available, and report when those tests skip. Benchmark paraphrases separately from direct lookups using benchmarks/benchmark_paraphrases.py.
