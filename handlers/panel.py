@@ -17,6 +17,8 @@ from aiogram.types import (
     InputRichBlockTable,
     InputRichMessage,
     Message,
+    ReplyKeyboardMarkup, ReplyKeyboardRemove, KeyboardButton,
+    KeyboardButtonRequestChat, KeyboardButtonRequestUsers,
     RichBlockTableCell,
     RichMessageButton,
     RichTextCustomEmoji,
@@ -32,6 +34,8 @@ MENU = {
     "stop": ("Emergency Stop", "🛑", "5213125716408808971", "danger"),
     "hosts": ("Quiz Hosts", "⭐️", "6086888571707339638", "primary"),
     "groups": ("Groups", "👥", "6311899902595047244", "primary"),
+    "settings": ("Settings", "⚙", "6215316464748995732", "primary"),
+    "fixed": ("Fixed Terms", "🔎", "5818687127000452892", "primary"),
     "csv": ("Upload CSV", "🗂", "5766994197705921104", "primary"),
     "banks": ("Question Banks", "🔎", "5818687127000452892", "primary"),
     "context": ("Event Context", "🔄", "6215242857599477683", "primary"),
@@ -48,9 +52,11 @@ MENU = {
 }
 HOME = (
     "preview", "stop", "hosts", "groups", "csv", "banks", "context",
-    "test", "session", "status", "format", "health", "help",
+    "test", "session", "status", "format", "health", "help", "fixed", "settings",
 )
 ACTION_STYLES = {
+    "pick_group": ("👥", "6311899902595047244", "primary"),
+    "pick_hosts": ("⭐️", "6086888571707339638", "primary"),
     "add_host": ("➕", "6215170388616291021", "success"),
     "add_group": ("➕", "6215170388616291021", "success"),
     "add_answer": ("➕", "6215170388616291021", "success"),
@@ -62,18 +68,20 @@ ACTION_STYLES = {
     "reset_format": ("🔄", "6217268849507573473", "primary"),
     "set_context": ("✏️", "6086830628303545708", "primary"),
     "clear_context": ("🔄", "6217268849507573473", "primary"),
+    "raw_logs": ("📋", "5312445916005826522", "primary"),
     "logs": ("📋", "5312445916005826522", "primary"),
     "ping": ("📡", "6019336759140165949", "primary"),
     "refresh_health": ("🔄", "6217268849507573473", "success"),
 }
 ACTION_LABELS = {
+    "raw_logs": "Raw JSON Logs", "pick_group": "Select Group", "pick_hosts": "Select Hosts",
     "clear_context": "Clear Context", "logs": "Recent Logs", "ping": "Telegram Ping",
     "refresh_health": "Run Check", "reset_format": "Reset Default",
 }
 ACTIONS = {
-    "add_host": ("Add Host", "Send GROUP_ID followed by @username or USER_ID."),
-    "remove_host": ("Remove Host", "Send GROUP_ID followed by USER_ID."),
-    "add_group": ("Add Group", "Send the negative numeric GROUP_ID."),
+    "add_host": ("Add Host", "Send @username or USER_ID for the selected group. Legacy GROUP_ID USER_ID also works."),
+    "remove_host": ("Remove Host", "Send USER_ID for the selected group. Legacy GROUP_ID USER_ID also works."),
+    "add_group": ("Add Group", "Send the group ID, @username or username. Use /dialogs to list accessible groups."),
     "reply": ("Enable Group Replies", "Send GROUP_ID only if the organizer has authorized automated replies."),
     "add_answer": ("Add Q&A", "Send Q: question and A: answer on separate lines."),
     "delete_bank": ("Delete Bank", "Send BANK_ID."),
@@ -84,12 +92,12 @@ ACTIONS = {
     "set_context": ("Set Context", "Send CATEGORY followed by EVENT_VERSION."),
 }
 SCREENS = {
-    "hosts": ("/admins", ("add_host", "remove_host")),
-    "groups": ("/admins", ("add_group", "reply")),
+    "hosts": ("/admins", ("add_host", "pick_hosts", "remove_host")),
+    "groups": ("/admins", ("add_group", "pick_group", "reply")),
     "banks": ("/listcsv", ("add_answer", "delete_bank", "delete_answer")),
     "context": ("/context", ("set_context", "clear_context")),
     "status": ("/status", ("health", "logs", "ping")),
-    "logs": ("/logs", ()),
+    "logs": ("/logs", ("raw_logs",)),
     "ping": ("/ping", ()),
     "help": ("/help", ()),
 }
@@ -104,6 +112,8 @@ def emoji(icon, identifier):
 
 
 def rich_button(key):
+    if key.startswith("select_group:"):
+        return RichMessageButton(text="Select " + key.split(":", 1)[1], style="primary", callback_data="qb:" + key)
     if key in MENU:
         label, icon, identifier, style = MENU[key]
     else:
@@ -146,6 +156,7 @@ class Panel:
         self.message_id = None
         self.input_mode = None
         self.pending = None
+        self.dialog_offset = 0
         self.latest_preview = ""
         self.showing_home = False
         self.lock = asyncio.Lock()
@@ -172,10 +183,14 @@ class Panel:
                 if "message to edit not found" not in exc.message.lower():
                     raise
         message = await self.bot.send_rich_message(chat_id=self.owner, rich_message=content,
-                                                   protect_content=True)
+                                                   protect_content=False)
         self.message_id = message.message_id
 
     async def execute(self, command, argument=""):
+        from handlers.commands import Commands
+        if isinstance(self.commands, Commands):
+            return await self.commands.execute(command, argument, authorized=lambda:
+                self.has_access is None or self.has_access(self.owner))
         return await self.commands.execute(command, argument)
 
     async def publish_preview(self, text, generation):
@@ -193,7 +208,7 @@ class Panel:
         try:
             async with asyncio.timeout(5):
                 account = await self.commands.client.get_me()
-                if account is None or account.id != self.commands.owner:
+                if account is None or getattr(account, "bot", False):
                     raise ValueError("Session needs authentication")
                 ping = await self.execute("/ping")
         except Exception as exc:
@@ -209,6 +224,7 @@ class Panel:
         if not isinstance(message, Message) or not self.authorized(message.chat, callback.from_user):
             await callback.answer("You’re not allowed to use this bot", show_alert=True)
             return
+        arrival_generation = getattr(self.commands.listener, "generation", 0)
         if callback.data == "qb:stop":
             # Apply emergency stop before network I/O or a long-running panel action.
             self.commands.listener.activate("stopped")
@@ -217,8 +233,9 @@ class Panel:
             if not self.authorized(message.chat, callback.from_user):
                 return
             key = callback.data.removeprefix("qb:")
+            if key in {"preview", "confirm"} and arrival_generation != self.commands.listener.generation:
+                return
             if message.message_id != self.message_id:
-                await self.render(body="Use this current panel.")
                 return
             try:
                 await self.navigate(key)
@@ -231,10 +248,14 @@ class Panel:
     async def navigate(self, key):
         if self.phone_login and self.input_mode == "phone_login":
             await self.phone_login.cancel()
+        if self.input_mode in {"pick_group", "pick_hosts"}:
+            await self.restore_keyboard()
         previous = self.pending
         self.pending = None
         self.input_mode = None
-        if key in {"home", "cancel"}:
+        if key.startswith("select_group:"):
+            await self.submit("add_group", key.split(":", 1)[1])
+        elif key in {"home", "cancel"}:
             await self.render(body=(
                 "Welcome to Quizbot\n\n"
                 "Connect your Telegram account from Login & Session, then configure Groups and Quiz Hosts. "
@@ -249,6 +270,33 @@ class Panel:
         elif key in {"preview", "stop"}:
             result = await self.execute("/start" if key == "preview" else "/stop")
             await self.render("Monitoring", result, HOME)
+        elif key == "raw_logs":
+            await self.render("Raw JSON Logs", await self.execute("/logs", "raw"), ("home",))
+        elif key == "settings":
+            await self.render("Settings", await self.execute("/status"), ("groups", "hosts", "format", "context", "home"))
+        elif key in {"pick_group", "pick_hosts"}:
+            if key == "pick_hosts" and self.commands.storage.selected_group() is None:
+                await self.render("Set Group first", actions=("groups", "home"))
+                return
+            self.input_mode = key
+            request = (KeyboardButton(text="Select Group", request_chat=KeyboardButtonRequestChat(
+                request_id=4101, chat_is_channel=False, request_title=True, request_username=True))
+                if key == "pick_group" else KeyboardButton(text="Select Hosts", request_users=KeyboardButtonRequestUsers(
+                    request_id=4102, user_is_bot=False, max_quantity=10, request_name=True, request_username=True)))
+            try:
+                message = await self.bot.send_rich_message(chat_id=self.owner,
+                    rich_message=article("Telegram selection", "Use the selection keyboard below.", ("cancel",)),
+                    reply_markup=ReplyKeyboardMarkup(keyboard=[[request]], resize_keyboard=True, one_time_keyboard=True),
+                    protect_content=False)
+                self.message_id = message.message_id
+            except TelegramBadRequest:
+                self.input_mode = "add_group" if key == "pick_group" else "add_host"
+                await self.render("Selection unavailable", "Enter a username or ID. /dialogs lists accessible groups.", ("cancel",))
+        elif key == "fixed":
+            self.input_mode = "fixed"
+            await self.render("Fixed Terms", "Upload your terms CSV with question and answer headers. "
+                              "Use aliases for abbreviations. Delete any bank from Question Banks → Delete Bank.",
+                              ("banks", "cancel"))
         elif key in SCREENS:
             command, actions = SCREENS[key]
             title = MENU[key][0] if key in MENU else ACTION_LABELS[key]
@@ -265,7 +313,7 @@ class Panel:
             try:
                 async with asyncio.timeout(5):
                     account = await self.commands.client.get_me()
-                connected = account is not None and account.id == self.commands.owner
+                connected = account is not None and not getattr(account, "bot", False)
             except Exception:
                 connected = False
             status = "Connected" if connected else "Session needs setup or is unavailable"
@@ -302,6 +350,39 @@ class Panel:
         async with self.lock:
             if not self.authorized(message.chat, message.from_user):
                 return
+            try:
+                shared_chat = getattr(message, "chat_shared", None)
+                shared_users = getattr(message, "users_shared", None)
+                if self.input_mode == "pick_group" and shared_chat and shared_chat.request_id == 4101:
+                    await self.restore_keyboard()
+                    await self.submit("add_group", str(shared_chat.chat_id))
+                    return
+                if self.input_mode == "pick_hosts" and shared_users and shared_users.request_id == 4102:
+                    group = self.commands.storage.selected_group()
+                    ids = sorted({user.user_id for user in shared_users.users})
+                    if not group or not ids or any(user <= 0 for user in ids):
+                        raise ValueError("Select valid hosts")
+                    membership = [await self.host_membership(group, user) for user in ids]
+                    await self.restore_keyboard()
+                    self.pending = ("/addhosts", f"{group} " + " ".join(map(str, ids)))
+                    self.input_mode = None
+                    await self.render("Confirm hosts", f"Group {group}\nHost IDs: {ids}\n" + "\n".join(membership), ("confirm", "cancel"))
+                    return
+                if message.text in {"/dialogs", "/nextgroups"}:
+                    if message.text == "/dialogs":
+                        self.dialog_offset = 0
+                    dialogs = [d async for d in self.commands.client.iter_dialogs() if d.is_group]
+                    page = dialogs[self.dialog_offset:self.dialog_offset + 10]
+                    self.dialog_offset += 10
+                    self.input_mode = "add_group"
+                    await self.render("Accessible groups", "\n".join(f"{d.id}  {d.title}" for d in page)
+                                      + "\nSelect a group below. /nextgroups shows the next page.",
+                                      (*tuple(f"select_group:{d.id}" for d in page), "cancel"))
+                    return
+            except Exception as exc:
+                self.commands.log.event("selection_error", error_type=type(exc).__name__)
+                await self.render("Selection unavailable", "Verify userbot access or enter an ID or username.", ("groups", "hosts", "cancel"))
+                return
             mode = self.input_mode
             if mode == "phone_login" and message.text not in {"/start", "/help", "/cancel"}:
                 deletion_failed = False
@@ -332,7 +413,7 @@ class Panel:
                     await self.navigate("help" if message.text == "/help" else "home")
                 return
             try:
-                if mode == "csv":
+                if mode in {"csv", "fixed"}:
                     await self.import_csv(message)
                 elif message.text:
                     await self.submit(mode, message.text.strip())
@@ -341,6 +422,20 @@ class Panel:
             except Exception as exc:
                 self.commands.log.event("panel_input_error", error_type=type(exc).__name__)
                 await self.render("Action unavailable", "Check Health Check or try again.", ("health", "home"))
+
+    async def host_membership(self, group, user):
+        try:
+            await self.commands.client.get_permissions(int(group), int(user))
+            return "Membership verified"
+        except Exception as exc:
+            if type(exc).__name__ == "UserNotParticipantError":
+                raise ValueError("Host is not a member of the selected group") from None
+            return "Membership could not be verified"
+
+    async def restore_keyboard(self):
+        message = await self.bot.send_rich_message(chat_id=self.owner,
+            rich_message=article("Selection received"), reply_markup=ReplyKeyboardRemove(), protect_content=False)
+        self.message_id = message.message_id
 
     async def import_csv(self, message):
         document = message.document
@@ -353,6 +448,8 @@ class Panel:
         if not self.authorized(message.chat, message.from_user):
             return
         name = PurePath(document.file_name).name
+        if self.input_mode == "fixed":
+            name = "[Fixed Terms] " + name
         bank, count, duplicates, conflicts = await asyncio.to_thread(self.commands.banks.add, name, entries)
         self.input_mode = None
         await self.render("Import complete", actions=("banks", "home"), rows=(
@@ -361,23 +458,50 @@ class Panel:
         ))
 
     async def submit(self, mode, argument):
+        if mode == "add_group":
+            from telethon import utils
+            from telethon.tl.types import Channel, Chat
+            reference = int(argument) if argument.lstrip("-").isdigit() else argument.lstrip("@")
+            entity = await self.commands.client.get_entity(reference)
+            if not isinstance(entity, (Channel, Chat)) or (isinstance(entity, Channel) and not entity.megagroup):
+                raise ValueError("Select an accessible group")
+            await self.commands.client.get_permissions(entity, "me")
+            self.pending = ("/selectgroup", str(utils.get_peer_id(entity)))
+            self.input_mode = None
+            await self.render("Confirm group", entity.title, ("confirm", "cancel"))
+            return
+        if mode in {"add_host", "remove_host"} and len(argument.split()) == 1:
+            selected = self.commands.storage.selected_group()
+            if selected is None:
+                raise ValueError("Set Group first")
+            argument = f"{selected} {argument}"
+        if mode == "remove_host":
+            group, host = argument.split()
+            if not host.isdigit():
+                entity = await self.commands.client.get_entity("@" + host.lstrip("@"))
+                if not isinstance(entity, User) or entity.bot:
+                    raise ValueError("Expected a Telegram user")
+                argument = f"{group} {entity.id}"
         if mode == "set_format":
             self.commands.listener.set_question_format(argument)
             await self.navigate("format")
             return
         if mode == "add_host":
             group, host = argument.split()
+            if not host.isdigit():
+                host = "@" + host.lstrip("@")
             if host.startswith("@"):
                 if not re.fullmatch(r"@[A-Za-z0-9_]+", host):
                     raise ValueError("Invalid username")
                 entity = await self.commands.client.get_entity(host)
-                if not isinstance(entity, User):
+                if not isinstance(entity, User) or entity.bot:
                     raise ValueError("Expected a Telegram user")
                 host = str(entity.id)
             if int(group) not in self.commands.listener.hosts or int(host) <= 0:
                 raise ValueError("Expected a configured group and valid user")
             self.pending = ("/addadmin", f"{group} {host}")
-            summary = f"Add user {host} as a quiz host for {group}?"
+            membership = await self.host_membership(group, host)
+            summary = f"Add user {host} as a quiz host for {group}?\n{membership}"
         elif mode == "reply":
             group = int(argument)
             if not self.commands.listener.hosts.get(group):

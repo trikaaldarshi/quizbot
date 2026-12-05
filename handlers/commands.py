@@ -1,11 +1,13 @@
 # Created by @shuklaji
 
 import asyncio
+import json
 from time import perf_counter_ns
 
 from telethon import functions
 
 from core.normalizer import normalize
+from core.retrieval import tokens, constraints
 from handlers.csv_import import parse_manual
 
 HELP = """Use Upload CSV to import a bank, Groups and Quiz Hosts to configure monitoring,
@@ -18,7 +20,7 @@ class Commands:
         self.client, self.owner, self.listener = client, owner, listener
         self.banks, self.storage, self.log = banks, storage, log
 
-    async def execute(self, command, argument):
+    async def execute(self, command, argument, *, authorized=None):
         if command == "/stop":
             self.listener.activate("stopped")
             return "Monitoring stopped."
@@ -27,10 +29,12 @@ class Commands:
             try:
                 async with asyncio.timeout(5):
                     account = await self.client.get_me()
-                if account is None or account.id != self.owner:
+                if account is None or getattr(account, "bot", False):
                     raise ValueError("Unauthorized session")
             except Exception:
                 return "Telegram session unavailable. Open Login & Session."
+            if authorized is not None and not authorized():
+                return "Operator access was revoked."
             if generation != self.listener.generation:
                 return "Start cancelled because monitoring settings changed."
             if not argument:
@@ -54,6 +58,20 @@ class Commands:
             table = "banks" if command == "/delcsv" else "entries"
             removed = await asyncio.to_thread(self.banks.delete, table, int(argument))
             return "Deleted." if removed else "ID not found."
+        if command == "/addhosts":
+            group, *users = map(int, argument.split())
+            if group not in self.listener.hosts or not users or any(user <= 0 for user in users):
+                raise ValueError("Select a configured group and valid hosts")
+            with self.storage.connect() as db:
+                db.executemany("INSERT OR IGNORE INTO hosts VALUES (?,?)", ((group, user) for user in set(users)))
+            self.listener.hosts = self.storage.hosts()
+            return f"Updated hosts for {group}."
+        if command == "/selectgroup":
+            from telethon import utils
+            entity = await self.client.get_entity(int(argument))
+            self.storage.select_group(utils.get_peer_id(entity), entity.title, getattr(entity, "username", ""))
+            self.listener.hosts = self.storage.hosts()
+            return f"Selected {entity.title} ({utils.get_peer_id(entity)}). Open Quiz Hosts to add hosts."
         if command == "/setgroup":
             group = int(argument)
             if group >= 0:
@@ -92,19 +110,29 @@ class Commands:
             if not argument:
                 raise ValueError("Usage: /test QUESTION")
             result = self.banks.matcher.match(argument, self.listener.context)
-            return (f"{result.reason} · {result.method} · {result.elapsed_ns / 1000:.1f} µs\n"
-                    f"Entries: {', '.join(map(str, result.entries)) or 'none'}\n{result.answer or ''}")
+            return (f"Question: {argument}\nNormalized: {normalize(argument)}\n"
+                    f"Terms: {' '.join(tokens(argument))}\nConstraints: {constraints(tokens(argument))}\n"
+                    f"{result.reason} · {result.method} · {result.elapsed_ns / 1000000:.3f} ms\n"
+                    f"Banks: {result.banks} · Score: {result.score} · Candidates: {result.candidate_count}\n"
+                    f"Entries: {', '.join(map(str, result.entries)) or 'none'}\n{result.answer or 'NO_ANSWER'}")
         if command == "/status":
             return (f"Mode: {self.listener.mode}\nReply group: {self.listener.reply_group or 'none'}"
                     f"\nActive context: {self.context_label()}"
-                    f"\nConfigured groups: {len(self.listener.hosts)}\nConnected: {self.client.is_connected()}")
+                    f"\nSelected group: {self.storage.group_label()}\nConfigured groups: {len(self.listener.hosts)}\nConnected: {self.client.is_connected()}")
         if command == "/ping":
             start = perf_counter_ns()
             async with asyncio.timeout(5):
                 await self.client(functions.help.GetConfigRequest())
             return f"Telegram RPC: {(perf_counter_ns() - start) / 1_000_000:.1f} ms"
         if command == "/logs":
-            return "\n".join(list(self.log.recent)[-10:])[-4000:] or "No events."
+            events = list(self.log.recent)[-10:]
+            if argument == "raw":
+                return "\n".join(events)[-12000:] or "No events."
+            lines = []
+            for event in events:
+                data = json.loads(event)
+                lines.append("\n".join(f"{key}: {value}" for key, value in data.items()))
+            return "\n\n".join(lines)[-12000:] or "No events."
         return HELP if command == "/help" else "Unknown command. See /help."
 
     def context_label(self):

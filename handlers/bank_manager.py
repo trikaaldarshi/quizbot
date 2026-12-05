@@ -19,13 +19,17 @@ class BankManager:
     @staticmethod
     def _load(db):
         def records():
-            for entry_id, bank, payload in db.execute("SELECT id,bank_id,payload FROM entries"):
+            for entry_id, bank, payload in db.execute("SELECT entries.id,bank_id,payload FROM entries"):
                 values = json.loads(payload)
                 for key in ("aliases", "keywords", "exclude"):
                     values[key] = tuple(values[key])
                 yield entry_id, bank, Entry(**values)
 
-        return Matcher(records())
+        matcher = Matcher(records())
+        ids = {row[0] for row in db.execute("SELECT id FROM banks WHERE name LIKE '[Fixed Terms] %'")}
+        matcher.fixed = Matcher(row for row in ((r.entry_id, r.bank_id, r.entry)
+                                for rows in matcher.exact.values() for r in rows) if row[1] in ids) if ids else None
+        return matcher
 
     def add(self, name, entries):
         unique = {}

@@ -35,12 +35,12 @@ def test_spaced_code_and_password_save_only_session():
     uvloop.run(scenario())
 
 
-def test_wrong_account_rejected_and_cancel_clears():
+def test_bot_account_rejected_and_cancel_clears():
     async def scenario():
         client = SimpleNamespace(
             connect=AsyncMock(), disconnect=AsyncMock(), log_out=AsyncMock(),
             send_code_request=AsyncMock(return_value=SimpleNamespace(phone_code_hash="hash")),
-            sign_in=AsyncMock(return_value=SimpleNamespace(id=8, bot=False)),
+            sign_in=AsyncMock(return_value=SimpleNamespace(id=8, bot=True)),
         )
         vault, activate = Mock(), AsyncMock()
         login = PhoneLogin(7, lambda session: client, vault, activate)
