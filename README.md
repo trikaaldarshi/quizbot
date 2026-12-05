@@ -278,4 +278,4 @@ See [implementation and validation report](docs/OFFLINE_UPGRADE.md) and [raw ben
 Default question detection accepts `Q1:`, `Q (2) ;`, `Q3,`, `Q4—`, `Q5'` and `Q6 question text`. Spaces and parentheses around the number are supported. Configure other words such as `Ques` or `Question` through **Question Format**.
 
 
-The candidate-retrieval follow-up fixes qualification/volume paraphrases using hard constraints and weighted lexical retrieval. See [actual-bank tests and separate query-class benchmarks](docs/PARAPHRASE_MATCHING.md). The complete run with the supplied CSV passed 100 tests. PR #5 remains draft pending live Telegram and reliability verification.
+The candidate-retrieval follow-up fixes qualification/volume paraphrases using hard constraints and weighted lexical retrieval. See [actual-bank tests and separate query-class benchmarks](docs/PARAPHRASE_MATCHING.md). The complete run with the supplied CSV passed 100 tests. Offline matching validation is complete. Live Telegram and reliability verification remain pending.

@@ -52,4 +52,4 @@ The paraphrased class contains 744 unseen template queries plus the five supplie
 
 ## Release status
 
-PR #5 remains draft. The UI, pickers, configuration, logging, fixed-bank handling, private preview default and organizer authorization flow are preserved. No dependency was added and the supplied CSV was not edited or published. Live Telegram verification, vault recovery, MTProto reconnect and Bot API rate-limit recovery remain outstanding production-readiness work. This matching validation does not certify those paths.
+The repository owner authorized merging the offline matching changes after validation. The UI, pickers, configuration, logging, fixed-bank handling, private preview default and organizer authorization flow are preserved. No dependency was added and the supplied CSV was not edited or published. Live Telegram verification, vault recovery, MTProto reconnect and Bot API rate-limit recovery remain outstanding production-readiness work. This matching validation does not certify those paths.
