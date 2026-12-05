@@ -27,12 +27,15 @@ def manage(banks, command, argument):
                 return row[0] if row else "Fact not found."
             if command in {"/addcontext", "/editcontext"}:
                 facts = parse_facts(argument)
+                bank = None
+                if command == "/addcontext":
+                    bank = db.execute("INSERT INTO knowledge_banks(name) VALUES ('Manual knowledge')").lastrowid
                 for fact in facts:
                     payload = json.dumps(asdict(fact), ensure_ascii=False)
                     if command == "/addcontext":
                         if db.execute("SELECT 1 FROM knowledge WHERE id=?", (fact.id,)).fetchone():
                             raise ValueError("Fact ID exists. Use Edit Fact.")
-                        db.execute("INSERT INTO knowledge VALUES (?,?)", (fact.id, payload))
+                        db.execute("INSERT INTO knowledge(id,payload,bank_id) VALUES (?,?,?)", (fact.id, payload, bank))
                     elif not db.execute("UPDATE knowledge SET payload=? WHERE id=?", (payload, fact.id)).rowcount:
                         raise ValueError("Fact ID does not exist.")
                 count = len(facts)
@@ -42,6 +45,7 @@ def manage(banks, command, argument):
                 if argument != "CLEAR":
                     raise ValueError("Type CLEAR to confirm.")
                 count = db.execute("DELETE FROM knowledge").rowcount
+            db.execute("DELETE FROM knowledge_banks WHERE id NOT IN (SELECT bank_id FROM knowledge WHERE bank_id IS NOT NULL)")
             index = load_knowledge(db)
         matcher = copy(banks.matcher)
         matcher.knowledge = index

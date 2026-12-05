@@ -1,6 +1,7 @@
 # Created by @shuklaji
 
 import re
+from html import unescape
 import unicodedata
 from decimal import Decimal
 
@@ -23,6 +24,14 @@ DISTINCTIONS = {
 def expand_number(match):
     value = Decimal(match[1]) * (1000 if match[2] == "k" else 1000000)
     return format(value, "f").split(".")[0] if value == value.to_integral() else format(value, "f")
+
+
+QUESTION_PREFIX = re.compile(r"^\s*q\s*(?:[1-9][0-9]*|\(\s*[1-9][0-9]*\s*\))\s*[:.),;\-–—−'’]\s*", re.I)
+
+
+def clean_question(value):
+    value = unescape(value) if "&" in value else value
+    return QUESTION_PREFIX.sub("", value.replace("**", "").replace("__", "")).strip()
 
 
 def normalize(value: str) -> str:

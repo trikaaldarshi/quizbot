@@ -59,13 +59,13 @@ def test_copyable_controls_and_native_pickers():
     from unittest.mock import AsyncMock
     from handlers.panel import Panel
     async def scenario():
-        bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=1)), edit_message_text=AsyncMock())
+        bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=1)), edit_message_text=AsyncMock())
         commands = SimpleNamespace(owner=7)
         panel = Panel(bot, commands, 'tg://user?id=7')
         await panel.render()
-        assert bot.send_rich_message.await_args.kwargs['protect_content'] is False
+        assert bot.send_message.await_args.kwargs['protect_content'] is False
         await panel.navigate('pick_group')
-        button = bot.send_rich_message.await_args.kwargs['reply_markup'].keyboard[0][0]
+        button = next(call.kwargs["reply_markup"].keyboard[0][0] for call in bot.send_message.await_args_list if hasattr(call.kwargs.get("reply_markup"), "keyboard"))
         assert button.request_chat.chat_is_channel is False
         await panel.navigate('cancel')
         assert panel.input_mode is None

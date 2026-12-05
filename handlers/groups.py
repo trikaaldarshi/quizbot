@@ -22,9 +22,25 @@ async def resolve_group(client, value):
     return utils.get_peer_id(entity), entity.title, getattr(entity, "username", None)
 
 
-async def resolve_user(client, value, group=None):
+async def resolve_user(client, value, group=None, shared_username=None):
     async with asyncio.timeout(8):
-        entity = await client.get_entity(reference(value))
+        try:
+            entity = await client.get_entity(reference(value))
+        except ValueError:
+            if not value.isdigit():
+                raise
+            if shared_username:
+                entity = await client.get_entity(reference(shared_username))
+                if not isinstance(entity, User) or entity.id != int(value):
+                    raise ValueError("The selected ID no longer matches its username.") from None
+            elif group is not None and hasattr(client, "iter_participants"):
+                entity = None
+                async for participant in client.iter_participants(group, limit=200):
+                    if participant.id == int(value):
+                        entity = participant
+                        break
+            else:
+                raise
         if not isinstance(entity, User) or entity.bot or entity.deleted:
             raise ValueError("Choose an active Telegram user.")
         membership = ""

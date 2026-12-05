@@ -31,3 +31,10 @@ Production campaign regression answers remain pending the authoritative South As
 - Repaired panel picker request tracking, stale confirmations, cancelled selection cleanup and host management.
 - Added persistent multi-group replies, explicit organizer authorization and persistent Emergency Stop.
 - Added copyable text output, standard inline fallback, and group and host command aliases.
+
+## QuizPulse consolidation
+
+- Added a compact plain-text dashboard with independent monitoring and reply controls.
+- Added file queues, per-file validation, atomic bulk import, and bank-level CSV and Context deletion.
+- Added bank ownership and import timestamp metadata with migration of older Context facts.
+- Added automatic English question prefix handling and verified relationship-based lookup.

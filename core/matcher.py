@@ -8,7 +8,7 @@ from types import MappingProxyType
 
 from rapidfuzz.fuzz import ratio
 
-from core.normalizer import normalize, signature
+from core.normalizer import clean_question, normalize, signature
 from core.retrieval import Retrieval, tokens, constraints, requested_attributes
 from database.models import Entry
 
@@ -85,6 +85,8 @@ class Matcher:
 
     def match(self, question: str, active_context: tuple[str, str] | None = None) -> Match:
         started = perf_counter_ns()
+        if question.lstrip()[:1].lower() == "q" or any(mark in question for mark in ("&", "**", "__")):
+            question = clean_question(question)
         if getattr(self, "fixed", None) is not None:
             fixed = self.fixed.match(question)
             if fixed.answer is not None or fixed.reason == "ambiguous":

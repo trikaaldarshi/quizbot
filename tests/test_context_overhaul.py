@@ -75,7 +75,7 @@ def setup(tmp_path):
     storage.select_group(-100, "Quiz", "quiz")
     with storage.connect() as db:
         db.executemany("INSERT INTO hosts VALUES (?,?)", ((-100, 42), (-200, 42), (-400, 42)))
-    client = SimpleNamespace(get_permissions=AsyncMock(), get_me=AsyncMock(return_value=User(id=8)),
+    client = SimpleNamespace(is_connected=lambda: True, get_permissions=AsyncMock(), get_me=AsyncMock(return_value=User(id=8)),
                              get_entity=AsyncMock(side_effect=lambda user: User(id=int(user), first_name="Host")))
     log = Mock()
     banks = BankManager(storage)
@@ -88,6 +88,7 @@ def test_reply_settings_restore_and_emergency_stop(tmp_path):
         command = setup(tmp_path)
         for group in (-100, -200, -300):
             await command.execute("/authorizegroup", f"{group} on")
+        await command.execute("/start", "")
         result = await command.execute("/reply", "on")
         assert "-300: no hosts" in result
         assert "-400: organizer authorization required" in result
@@ -113,7 +114,7 @@ def test_picker_cleanup_late_updates_confirmation_and_removal(tmp_path):
     async def scenario():
         commands = setup(tmp_path)
         bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=10)),
-                              send_message=AsyncMock(return_value=SimpleNamespace(message_id=11)),
+                              send_message=AsyncMock(return_value=SimpleNamespace(message_id=10)),
                               edit_message_text=AsyncMock())
         panel = Panel(bot, commands, "tg://user?id=7")
         chat = BotChat(id=7, type="private")
@@ -146,12 +147,11 @@ def test_picker_cleanup_late_updates_confirmation_and_removal(tmp_path):
         await panel.on_callback(callback("drop_host:10"))
         await panel.on_callback(callback("confirm"))
         assert commands.storage.hosts()[-100] == {42}
-        await panel.on_callback(callback("copy"))
         assert bot.send_message.await_args.kwargs["protect_content"] is False
     asyncio.run(scenario())
 
 
-def test_rich_failure_uses_forwardable_inline_panel(tmp_path):
+def test_failed_edit_uses_forwardable_inline_panel(tmp_path):
     async def scenario():
         commands = setup(tmp_path)
         bot = SimpleNamespace(
@@ -178,6 +178,7 @@ def test_multiple_groups_and_pending_reply_cancellation(tmp_path):
         commands.client.send_message = AsyncMock()
         await commands.execute("/authorizegroup", "-100 on")
         await commands.execute("/authorizegroup", "-200 on")
+        await commands.execute("/start", "")
         await commands.execute("/reply", "on")
 
         def event(group, identifier):
@@ -230,7 +231,7 @@ def test_group_picker_confirmation_and_stale_message(tmp_path):
             id=555, title="New group", photo=None, participants_count=2,
             date=datetime.now(UTC), version=1))
         bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=10)),
-                              send_message=AsyncMock(), edit_message_text=AsyncMock())
+                              send_message=AsyncMock(return_value=SimpleNamespace(message_id=10)), edit_message_text=AsyncMock())
         panel = Panel(bot, commands, "tg://user?id=7")
         chat = BotChat(id=7, type="private")
         user = BotUser(id=7, is_bot=False, first_name="Owner")
@@ -262,10 +263,9 @@ def test_forwardable_output_redacts_known_credentials(tmp_path):
         commands.log = EventLog([secret])
         try:
             bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=10)),
-                                  send_message=AsyncMock())
+                                  send_message=AsyncMock(return_value=SimpleNamespace(message_id=10)))
             panel = Panel(bot, commands, "tg://user?id=7")
             await panel.render(body=f"Received {secret}")
-            await panel.navigate("copy")
             assert "[redacted]" in bot.send_message.await_args.kwargs["text"]
             assert secret not in bot.send_message.await_args.kwargs["text"]
             assert bot.send_message.await_args.kwargs["protect_content"] is False
