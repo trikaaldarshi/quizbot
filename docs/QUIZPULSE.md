@@ -25,7 +25,11 @@ Delete CSV and Delete Context show numbered selections and separate confirmation
 
 ## Controls and commands
 
-The old phone login handler processed ordinary slash commands as credential input. Several required commands also had no panel route. Reply changes conflated permission with monitoring mode. Commands now route before ordinary upload and login input. Stop and Replies Off invalidate pending sends before waiting on the panel lock.
+The private Telegram message handler classifies slash commands before phone, OTP, password, picker and upload input. Unknown commands and invalid arguments return usage feedback. Owner-only sudo commands are routed even during a login attempt. A recognized command that opens another screen may cancel the active login.
+
+Stop and Replies Off update runtime state and invalidate pending sends before waiting on the panel lock or a SQLite write. The matching inline buttons use the same command transitions. SQLite saves the new preferences in a worker thread. A queued Replies On request processed after a newer monitoring change is rejected. An answer already accepted by Telegram may still be delivered.
+
+The registered-handler regression suite feeds Telegram message and callback updates through the same aiogram dispatcher as polling. Telegram network responses are mocked. Live Telegram rendering and VPS restore behavior still require a deployment smoke test.
 
 Use `/start` or `/menu` for the dashboard. `/reply on` enables the reply preference, `/reply off` disables group answers, and `/reply status` shows eligibility. Start Preview starts private monitoring. To send group answers, start monitoring, establish organizer authorization for each group, then enable replies. Reply toggles leave a stopped monitor stopped. Emergency Stop persists independently. On restart the prior explicitly authorized reply preference can restore after session and group validation, subject to Emergency Stop.
 

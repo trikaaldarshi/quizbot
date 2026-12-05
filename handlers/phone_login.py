@@ -57,6 +57,8 @@ class PhoneLogin:
             await self.clear()
 
     async def submit(self, value):
+        if value.lstrip().startswith("/"):
+            return "Use the bot menu to run commands."
         async with self.lock:
             if self.stage is None:
                 return "Login expired. Tap Login by Phone to restart."

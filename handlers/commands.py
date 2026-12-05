@@ -25,7 +25,9 @@ class Commands:
 
     async def execute(self, command, argument, *, authorized=None):
         if command == "/stop":
-            self.listener.emergency_stop()
+            if argument:
+                raise ValueError("Usage: /stop")
+            await self.listener.emergency_stop()
             return "Monitoring stopped."
         if command == "/start":
             generation = self.listener.generation
@@ -41,9 +43,9 @@ class Commands:
             if generation != self.listener.generation:
                 return "Start cancelled because monitoring settings changed."
             if not argument:
-                self.storage.save_reply_settings(self.listener.reply_enabled, False)
                 self.listener.emergency_stopped = False
                 self.listener.activate("preview")
+                await self.listener.persist_reply_settings()
                 return "Monitoring enabled. Matches appear in this private bot panel."
             mode, group = argument.split()
             group = int(group)
@@ -51,14 +53,14 @@ class Commands:
                 raise ValueError("Usage: /start reply GROUP_ID with at least one authorized host")
             if group not in self.listener.authorized_groups or group not in self.listener.validated_groups:
                 raise ValueError("Organizer authorization and group access must be verified.")
-            self.listener.configure_replies(True)
+            await self.listener.configure_replies(True)
             return f"Group replies enabled for authorized groups, including {group}."
         if command == "/reply":
             if argument not in {"on", "off", "status"}:
                 raise ValueError("Use /reply on, off or status.")
             listener = self.listener
             if argument == "off":
-                listener.configure_replies(False)
+                await listener.configure_replies(False)
             if argument == "on":
                 generation = listener.generation
                 async with asyncio.timeout(5):
@@ -69,7 +71,7 @@ class Commands:
                     return "Operator access was revoked."
                 if generation != listener.generation:
                     return "Reply settings changed while validating the session."
-                listener.configure_replies(True)
+                await listener.configure_replies(True)
                 await listener.validate_reply_groups()
             lines = [f"Group Replies: {'ON' if listener.reply_enabled else 'OFF'}"]
             if listener.emergency_stopped:

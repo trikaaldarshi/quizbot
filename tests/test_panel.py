@@ -199,10 +199,14 @@ def test_emergency_stop_applies_while_panel_lock_is_busy():
 
     async def scenario():
         stopped = asyncio.Event()
-        listener = SimpleNamespace(activate=lambda mode: stopped.set())
+        async def execute(command, argument):
+            assert (command, argument) == ("/stop", "")
+            stopped.set()
+            return "Monitoring stopped."
+        listener = SimpleNamespace()
         bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=1)),
                               edit_message_text=AsyncMock())
-        panel = Panel(bot, SimpleNamespace(owner=7, listener=listener), None)
+        panel = Panel(bot, SimpleNamespace(owner=7, listener=listener, execute=execute), None)
         panel.message_id = 1
         await panel.lock.acquire()
         callback = SimpleNamespace(
