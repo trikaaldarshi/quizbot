@@ -24,3 +24,10 @@ Production campaign regression answers remain pending the authoritative South As
 - Separated campaign wording from requested attributes and deduplicated equivalent token representations.
 - Validated the unchanged external 372-question bank, all aliases/rank boundaries and unseen paraphrases across 46 scopes.
 - Complete external-bank run passed 100 tests. Added separate query-class benchmarks. PR #5 remains draft for live verification.
+
+## Context Knowledge and administration
+
+- Added reviewed JSON and labelled-text knowledge imports, confirmation, source-cited answers and validated RAM lookup.
+- Repaired panel picker request tracking, stale confirmations, cancelled selection cleanup and host management.
+- Added persistent multi-group replies, explicit organizer authorization and persistent Emergency Stop.
+- Added copyable text output, standard inline fallback, and group and host command aliases.

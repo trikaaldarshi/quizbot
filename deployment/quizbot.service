@@ -1,0 +1,28 @@
+# Created by @shuklaji
+
+[Unit]
+Description=Telegram Quiz Engine
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=quizbot
+Group=quizbot
+WorkingDirectory=/opt/quizbot
+EnvironmentFile=/etc/quizbot.env
+Environment=PYTHONUNBUFFERED=1
+Environment=QUIZBOT_STATE=/var/lib/quizbot
+ExecStart=/opt/quizbot/.venv/bin/python /opt/quizbot/main.py
+Restart=on-failure
+RestartSec=5s
+StateDirectory=quizbot
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

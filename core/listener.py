@@ -58,6 +58,8 @@ class Listener:
         self.context = storage.get_context()
         self.mode = "stopped"
         self.reply_group = None
+        self.reply_enabled, self.emergency_stopped, self.authorized_groups = storage.reply_settings()
+        self.validated_groups = set()
         self.generation = 0
         self.lock = asyncio.Lock()
         self.send_lock = asyncio.Lock()
@@ -67,6 +69,54 @@ class Listener:
     def activate(self, mode, group=None):
         self.mode, self.reply_group = mode, group
         self.generation += 1
+
+    def refresh_hosts(self):
+        self.hosts = self.storage.hosts()
+        self.generation += 1
+
+    def emergency_stop(self):
+        self.activate("stopped")
+        self.emergency_stopped = True
+        self.storage.save_reply_settings(self.reply_enabled, True)
+
+    def configure_replies(self, enabled):
+        self.storage.save_reply_settings(enabled, self.emergency_stopped)
+        self.reply_enabled = enabled
+        self.activate("stopped" if self.emergency_stopped else "multi" if enabled else "preview")
+
+    def replying_to(self, chat_id):
+        return bool(self.hosts.get(chat_id)) and not self.emergency_stopped and (
+            (self.mode == "reply" and self.reply_group == chat_id)
+            or (self.mode == "multi" and self.reply_enabled
+                and chat_id in self.broadcast_groups)
+        )
+
+    @property
+    def broadcast_groups(self):
+        return self.authorized_groups & self.validated_groups
+
+    async def validate_reply_groups(self):
+        client, generation = self.client, self.generation
+        groups = sorted(self.authorized_groups)
+        valid = set()
+
+        async def validate(group):
+            try:
+                async with asyncio.timeout(5):
+                    await client.get_permissions(group, "me")
+                return group
+            except Exception as exc:
+                self.log.event("reply_group_unavailable", group_id=group, error_type=type(exc).__name__)
+                return None
+
+        for offset in range(0, len(groups), 4):
+            if generation != self.generation or client is not self.client:
+                return
+            batch = await asyncio.gather(*(validate(group) for group in groups[offset:offset + 4]))
+            valid.update(group for group in batch if group is not None)
+        if client is self.client and generation == self.generation:
+            self.validated_groups = valid
+            self.generation += 1
 
     def set_question_format(self, value):
         templates, pattern = compile_question_format(value)
@@ -128,7 +178,7 @@ class Listener:
                         return
                     await asyncio.sleep(delay)
                 destination = None
-                if self.mode == "reply":
+                if self.replying_to(event.chat_id):
                     destination = await event.get_input_chat()
                 if matcher is not self.banks.matcher or not self.allowed(event, generation):
                     return
@@ -139,7 +189,7 @@ class Listener:
                     await asyncio.to_thread(self.storage.release, *coordinates, fingerprint)
                     return
                 try:
-                    if self.mode == "reply":
+                    if self.replying_to(event.chat_id):
                         await self.client.send_message(destination, result.answer, reply_to=event.id, parse_mode=None)
                     else:
                         preview = f"Group {event.chat_id} · {result.method}\n{question[:500]}\n\n{result.answer}"

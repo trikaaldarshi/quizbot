@@ -1,0 +1,9 @@
+{
+  "facts": [
+    {"id":"demo-date","topic":"DEMOUSDT Delisting","entity":"DEMOUSDT","event_type":"derivatives delisting","event_version":"2030-04","attribute":"delisting date","value":"2030-04-15","source":"Fictional training example","verified":true},
+    {"id":"demo-time","topic":"DEMOUSDT Delisting","entity":"DEMOUSDT","event_type":"derivatives delisting","event_version":"2030-04","attribute":"delisting time","value":"08:00","units":"UTC","source":"Fictional training example","verified":true},
+    {"id":"demo-active","topic":"DEMOUSDT Delisting","entity":"DEMOUSDT","event_type":"derivatives delisting","event_version":"2030-04","attribute":"active orders","value":"Cancelled","conditions":"When trading ceases","source":"Fictional training example","verified":true},
+    {"id":"demo-conditional","topic":"DEMOUSDT Delisting","entity":"DEMOUSDT","event_type":"derivatives delisting","event_version":"2030-04","attribute":"conditional orders","value":"Cancelled","source":"Fictional training example","verified":true},
+    {"id":"demo-settlement","topic":"DEMOUSDT Delisting","entity":"DEMOUSDT","event_type":"derivatives delisting","event_version":"2030-04","attribute":"settlement rules","value":"Open positions are settled automatically.","source":"Fictional training example","verified":true}
+  ]
+}

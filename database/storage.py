@@ -32,6 +32,15 @@ CREATE TABLE IF NOT EXISTS hosts (
     group_id INTEGER NOT NULL REFERENCES groups, user_id INTEGER NOT NULL,
     PRIMARY KEY (group_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS reply_settings (
+    id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, stopped INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reply_authorizations (
+    group_id INTEGER PRIMARY KEY REFERENCES groups ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS knowledge (
+    id TEXT PRIMARY KEY, payload TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS messages (
     chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, revision INTEGER NOT NULL,
     reserved INTEGER NOT NULL DEFAULT 0, observed_at INTEGER NOT NULL,
@@ -132,6 +141,35 @@ class Storage:
             for group, user in db.execute("SELECT group_id,user_id FROM hosts"):
                 groups[group].add(user)
         return groups
+
+    def reply_settings(self):
+        with self.connect() as db:
+            state = db.execute("SELECT enabled,stopped FROM reply_settings WHERE id=1").fetchone()
+            groups = {row[0] for row in db.execute("SELECT group_id FROM reply_authorizations")}
+        return (*(state or (False, False)), groups)
+
+    def save_reply_settings(self, enabled, stopped):
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO reply_settings VALUES (1,?,?)", (enabled, stopped))
+
+    def authorize_group(self, group, enabled):
+        with self.connect() as db:
+            if enabled:
+                db.execute("INSERT OR IGNORE INTO reply_authorizations VALUES (?)", (group,))
+            else:
+                db.execute("DELETE FROM reply_authorizations WHERE group_id=?", (group,))
+
+    def remove_group(self, group):
+        with self.connect() as db:
+            db.execute("DELETE FROM selected_group WHERE group_id=?", (group,))
+            db.execute("DELETE FROM hosts WHERE group_id=?", (group,))
+            return bool(db.execute("DELETE FROM groups WHERE id=?", (group,)).rowcount)
+
+    def groups(self):
+        with self.connect() as db:
+            return db.execute("""SELECT g.id, d.title, d.username, count(h.user_id)
+                FROM groups g LEFT JOIN group_details d ON d.id=g.id
+                LEFT JOIN hosts h ON h.group_id=g.id GROUP BY g.id ORDER BY g.id""").fetchall()
 
     def cleanup_messages(self, cutoff):
         with self.connect() as db:

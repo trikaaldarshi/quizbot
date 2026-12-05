@@ -17,3 +17,5 @@ Benchmark changes with `python -m benchmarks.benchmark_offline --size 50000`. Re
 
 
 Keep structured constraints independent of lexical retrieval. Do not repair paraphrases by weakening task, track, rank, attribute or scope checks. Run the external regression suite with QUIZBOT_COMPAT_CSV when the supplied bank is available, and report when those tests skip. Benchmark paraphrases separately from direct lookups using benchmarks/benchmark_paraphrases.py.
+
+The structured Context Knowledge engine may import local JSON and labelled facts for review. Only verified, source-attributed facts can answer. Keep retrieval offline, preserve event edition boundaries and abstain on conflicting facts.

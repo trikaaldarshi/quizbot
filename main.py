@@ -29,6 +29,7 @@ async def run(config, login):
 
     panel_token = os.environ.get("BOT_TOKEN") or os.environ.get("QUIZBOT_PANEL_TOKEN", "")
     client = None
+    validation_task = None
     panel_task = stop_task = phone_login = None
     env_session = os.environ.get("STRING_SESSION", "").strip()
     log = EventLog((config.api_hash, panel_token, env_session))
@@ -120,6 +121,9 @@ async def run(config, login):
         banks = await asyncio.to_thread(BankManager, storage)
         listener = Listener(client, storage, banks, log, config.max_age)
         commands = Commands(client, owner, listener, banks, storage, log)
+        if account and listener.reply_enabled and not listener.emergency_stopped:
+            listener.activate("multi")
+            validation_task = asyncio.create_task(listener.validate_reply_groups())
 
         async def on_group(event):
             if event.is_group:
@@ -159,7 +163,11 @@ async def run(config, login):
             listener.activate("stopped")
             previous = client
             attach(candidate)
+            listener.validated_groups.clear()
             client = commands.client = listener.client = candidate
+            if listener.reply_enabled and not listener.emergency_stopped:
+                listener.activate("multi")
+                await listener.validate_reply_groups()
             try:
                 await previous.disconnect()
             except Exception as exc:
@@ -188,7 +196,7 @@ async def run(config, login):
             log.event("service_action", detail=str(exc))
         raise SystemExit(1) from None
     finally:
-        tasks = [task for task in (panel_task, stop_task) if task is not None]
+        tasks = [task for task in (panel_task, stop_task, validation_task) if task is not None]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

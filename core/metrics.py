@@ -27,12 +27,15 @@ class EventLog:
         self.logger.addHandler(DroppingQueueHandler(self.queue))
         self.worker.start()
 
+    def redact(self, value):
+        for secret in self.secrets:
+            value = value.replace(secret, "[redacted]")
+        return value
+
     def event(self, name, **fields):
         for key, value in fields.items():
             if isinstance(value, str):
-                for secret in self.secrets:
-                    value = value.replace(secret, "[redacted]")
-                fields[key] = value
+                fields[key] = self.redact(value)
         line = json.dumps({"event": name, **fields}, ensure_ascii=False)
         self.recent.append(line)
         self.logger.info(line)

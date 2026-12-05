@@ -164,6 +164,14 @@ class Matcher:
         if semantic:
             return replace(self._resolve_semantic(semantic, started), candidate_count=count)
 
+        knowledge = getattr(self, "knowledge", None)
+        if knowledge and knowledge.scopes and not legacy:
+            answer, reason = knowledge.match(key, scope)
+            if reason != "unmatched":
+                if answer is not None:
+                    return Match("knowledge", "matched", perf_counter_ns() - started, answer)
+                return Match("none", reason, perf_counter_ns() - started)
+
         if task is not None:
             return Match("none", "unmatched", perf_counter_ns() - started, candidate_count=count)
 

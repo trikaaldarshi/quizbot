@@ -11,7 +11,7 @@
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
-![Python test suite](https://img.shields.io/badge/pytest-100%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-109%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
 [🗺️ Roadmap](#roadmap) · [🛠️ Install](#install-on-ubuntu) · [🔐 Login](#login-methods) · [🤖 Bot commands](#bot-commands) · [🎛️ Controls](#bot-controls) · [💻 SSH commands](#ssh-service-commands) · [📥 CSV](#import-csv-banks)
 
@@ -19,7 +19,7 @@
 
 | Step | What to do | How to verify it |
 | --- | --- | --- |
-| 🛠️ Deploy | Install Quizbot on Ubuntu, configure the environment, and set OWNER_ID for the first bot login. | The `quiz_engine` service is active. |
+| 🛠️ Deploy | Install Quizbot on Ubuntu, configure the environment, and set OWNER_ID for the first bot login. | The `quizbot` service is active. |
 | 📋 Prepare | Import a reviewed CSV bank. Set an event context if you use multiple editions. | **Question Banks** lists your bank and **Test Question** returns the expected answer. |
 | 👥 Configure | Add the group ID and authorize the quiz host by numeric ID. Use the Aiogram panel to resolve a host's username. | **Quiz Hosts** lists the host under the correct group. |
 | 👀 Preview | Tap **Start Preview** in the panel. Have the host send a fresh question, such as `Q3: What is the prize?`. | The latest match appears on the panel home screen. |
@@ -79,14 +79,14 @@ STRING_SESSION=
 Get your Telegram API ID and hash from [my.telegram.org](https://my.telegram.org). Set `API_ID` and `API_HASH` in `/etc/quizbot.env` and use the default service state directory. Set `BOT_TOKEN` using a token from BotFather. For the first login, also set OWNER_ID to your numeric Telegram user ID. Keep this file and the session directory private. Start the service and open Login & Session in the bot.
 
 ```sh
-sudo install -m 0644 /opt/quizbot/deployment/quiz_engine.service /etc/systemd/system/
+sudo install -m 0644 /opt/quizbot/deployment/quizbot.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now quiz_engine
-sudo systemctl status quiz_engine
-sudo journalctl -u quiz_engine -f
+sudo systemctl enable --now quizbot
+sudo systemctl status quizbot
+sudo journalctl -u quizbot -f
 ```
 
-Use `sudo systemctl stop quiz_engine`, `sudo systemctl start quiz_engine`, or `sudo systemctl restart quiz_engine` from SSH. After a restart, open the private bot chat, send `/start`, and tap **Start Preview** to reactivate monitoring.
+Use `sudo systemctl stop quizbot`, `sudo systemctl start quizbot`, or `sudo systemctl restart quizbot` from SSH. After a restart, previously authorized group replies can resume after session and group validation. Emergency Stop stays active until cleared. Use **Start Preview** for private monitoring.
 
 ## Login methods
 
@@ -102,7 +102,7 @@ For a fresh installation, set `OWNER_ID` to your numeric Telegram user ID alongs
 
 Open the private bot chat, send `/start`, then choose **Login & Session → Login by Phone**. Send your phone number with country code, the Telegram code as `1 2 3 4 5`, and your 2FA password if prompted. The bot attempts to delete each input before processing it. The attempt expires after five minutes and can be cancelled from the panel.
 
-Successful login saves an encrypted session on the VPS and returns monitoring to the stopped state. The encryption key is stored with restrictive permissions in `session.key`; retain it with the encrypted session across restarts. Codes and passwords are held only while processing the attempt. Bot conversations are cloud chats, so deletion and encryption on the VPS do not provide end-to-end protection for submitted messages. Only the configured owner can use phone login; sudo operators have no login access.
+Successful login saves an encrypted session on the VPS and revalidates previously enabled group replies against the new session. The encryption key is stored with restrictive permissions in `session.key`; retain it with the encrypted session across restarts. Codes and passwords are held only while processing the attempt. Bot conversations are cloud chats, so deletion and encryption on the VPS do not provide end-to-end protection for submitted messages. Only the configured owner can use phone login; sudo operators have no login access.
 
 
 ### 🔑 Environment session
@@ -116,9 +116,9 @@ Leave `STRING_SESSION` blank to use the saved session or **Login by Phone**. Aft
 Stop the service before authenticating through SSH. The command updates the saved encrypted session used by the bot.
 
 ```sh
-sudo systemctl stop quiz_engine
+sudo systemctl stop quizbot
 sudo bash -c 'set -a; source /etc/quizbot.env; set +a; exec runuser -u quizbot -- env QUIZBOT_STATE=/var/lib/quizbot /opt/quizbot/.venv/bin/python /opt/quizbot/main.py --login'
-sudo systemctl start quiz_engine
+sudo systemctl start quizbot
 ```
 
 
@@ -134,7 +134,7 @@ Send these in the bot's private chat.
 | `/rmsudo 123456789` | Owner | Revoke panel access |
 | `/cancel` | Owner during phone login | Cancel the current login attempt |
 
-Monitoring starts when you tap **Start Preview** or confirm **Groups → Enable Group Replies**. Sending `/start` opens the menu.
+Monitoring starts when you tap **Start Preview** or enable **Group Replies** for approved groups. Sending `/start` opens the menu.
 
 ## Import CSV banks
 
@@ -158,7 +158,7 @@ Send `/start` in the private bot chat to open the control panel. Each /start sen
 
 Use **Question Format → Change Format** to set a literal prefix. Enter `Ques {n}: | Question:` to accept both `Ques 12:` and `Question:`. The `{n}` placeholder matches any positive question number. Changes apply to all monitored groups immediately and survive restarts. **Reset Default** restores `Q{n}: | Q:`.
 
-Use **Groups → Enable Group Replies** only with organizer authorization. Saved Messages supports `/addcsv` as the caption of a CSV upload or as a reply to an existing document. Use the userbot account’s own Saved Messages.
+Record organizer permission with **Groups → Authorize Group Replies**, then use the home **Group Replies** toggle. Saved Messages supports `/addcsv` as the caption of a CSV upload or as a reply to an existing document. Use the userbot account’s own Saved Messages.
 The owner can grant operator access with `/addsudo USER_ID` and revoke it with `/rmsudo USER_ID` in the private bot chat. Sudo users open their own control panel with `/start`. Private quiz previews go to the owner.
 
 ## Setup inputs in the bot
@@ -175,7 +175,7 @@ The owner can grant operator access with `/addsudo USER_ID` and revoke it with `
 | ⚙️ Question Format → Change Format | `Q{n}: | Ques {n}: | Question:` |
 | 🔄 Event Context → Set Context | `Spot Trading Arena 2026-07` |
 | 👀 Test Question | `What was the leaderboard prize pool?` |
-| ✅ Groups → Enable Group Replies | `-1001234567890`, then Confirm |
+| ✅ Groups → Authorize Group Replies | `-1001234567890`, then Confirm |
 
 Manual Q&A input:
 
@@ -190,18 +190,18 @@ Phone input example is `+919876543210`. OTP input example is `1 2 3 4 5`. Use yo
 
 | Action | Command |
 | --- | --- |
-| ▶️ Start | `sudo systemctl start quiz_engine` |
-| 🛑 Stop | `sudo systemctl stop quiz_engine` |
-| 🔄 Restart | `sudo systemctl restart quiz_engine` |
-| 📊 Status | `sudo systemctl status quiz_engine --no-pager` |
-| 📋 Live logs | `sudo journalctl -u quiz_engine -f` |
-| 🔎 Last 100 log lines | `sudo journalctl -u quiz_engine -n 100 --no-pager` |
+| ▶️ Start | `sudo systemctl start quizbot` |
+| 🛑 Stop | `sudo systemctl stop quizbot` |
+| 🔄 Restart | `sudo systemctl restart quizbot` |
+| 📊 Status | `sudo systemctl status quizbot --no-pager` |
+| 📋 Live logs | `sudo journalctl -u quizbot -f` |
+| 🔎 Last 100 log lines | `sudo journalctl -u quizbot -n 100 --no-pager` |
 | ⚙️ Edit credentials | `sudoedit /etc/quizbot.env` |
-| 🚀 Enable at boot | `sudo systemctl enable quiz_engine` |
-| ⏸️ Disable at boot | `sudo systemctl disable quiz_engine` |
+| 🚀 Enable at boot | `sudo systemctl enable quizbot` |
+| ⏸️ Disable at boot | `sudo systemctl disable quizbot` |
 | 🧾 Show deployed commit | `git -C /opt/quizbot log -1 --oneline` |
 
-Restart the service after editing credentials. A service restart returns monitoring to stopped. Open the bot and choose the desired monitoring mode again.
+Restart the service after editing credentials. A restart restores an enabled group reply preference after access checks. Emergency Stop blocks automatic resumption.
 
 ## Benchmarks
 
@@ -235,15 +235,15 @@ The benchmark measures local matching on synthetic banks of 100 to 100,000 entri
 To update from `main`, run the following on the VPS. Set `BOT_TOKEN` in the service environment if it is missing. Use a Telegram client that supports Rich Messages.
 
 ```sh
-sudo systemctl stop quiz_engine
+sudo systemctl stop quizbot
 sudo git -C /opt/quizbot switch main
 sudo git -C /opt/quizbot pull --ff-only origin main
 sudo /opt/quizbot/.venv/bin/python -m pip install -r /opt/quizbot/requirements-panel.txt
 sudoedit /etc/quizbot.env
-sudo install -m 0644 /opt/quizbot/deployment/quiz_engine.service /etc/systemd/system/
+sudo install -m 0644 /opt/quizbot/deployment/quizbot.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl start quiz_engine
-sudo systemctl status quiz_engine
+sudo systemctl start quizbot
+sudo systemctl status quizbot
 ```
 
 On the first startup with event context support, SQLite adds the context table. The service reuses its existing Telegram session and banks under `/var/lib/quizbot`. Check **Status & Logs** and tap **Start Preview** to resume private previews.
@@ -252,7 +252,7 @@ On the first startup with event context support, SQLite adds the context table. 
 - If authentication fails, open Login & Session and restart Login by Phone. Use only one process with the session at a time.
 - If previews are missing, check **Status & Logs**, **Quiz Hosts**, and **Test Question**. The host must post as their own user ID and start the message with a prefix shown under **Question Format**. Questions older than `QUIZBOT_MAX_AGE` seconds are skipped.
 - If a question is ambiguous, use **Test Question** to see the conflicting entry IDs and correct the bank. If nothing matches, add the verified wording as a question or alias.
-- Use `journalctl -u quiz_engine` for service and Telegram errors. Activity logs may include private question and answer text.
+- Use `journalctl -u quizbot` for service and Telegram errors. Activity logs may include private question and answer text.
 
 ## Credits and responsibility
 
@@ -279,3 +279,12 @@ Default question detection accepts `Q1:`, `Q (2) ;`, `Q3,`, `Q4—`, `Q5'` and `
 
 
 The candidate-retrieval follow-up fixes qualification/volume paraphrases using hard constraints and weighted lexical retrieval. See [actual-bank tests and separate query-class benchmarks](docs/PARAPHRASE_MATCHING.md). The complete run with the supplied CSV passed 100 tests. Offline matching validation is complete. Live Telegram and reliability verification remain pending.
+
+## Context Knowledge and administration
+
+Use **Context Knowledge** to preview reviewed topic facts, or upload the [fictional sample](examples/knowledge-delisting.json) to try the format. Knowledge answers cite the stored source. Existing CSV banks remain available. Use **Copyable Text** or `/plain` for standard Telegram messages when your client has difficulty forwarding Rich Messages.
+
+- [Telegram commands and reply preferences](docs/ADMINISTRATION.md)
+- [Knowledge format, import and matching](docs/KNOWLEDGE.md)
+- [Existing Lightsail deployment, migration and rollback](docs/LIGHTSAIL_UPGRADE.md)
+- [Offline benchmark results](docs/CONTEXT_BENCHMARKS.md)

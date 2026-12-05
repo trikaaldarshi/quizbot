@@ -7,6 +7,7 @@ from core.matcher import Matcher
 from core.normalizer import normalize
 from core.validator import validate
 from database.models import Entry
+from handlers.knowledge import load_knowledge
 
 
 class BankManager:
@@ -29,6 +30,7 @@ class BankManager:
         ids = {row[0] for row in db.execute("SELECT id FROM banks WHERE name LIKE '[Fixed Terms] %'")}
         matcher.fixed = Matcher(row for row in ((r.entry_id, r.bank_id, r.entry)
                                 for rows in matcher.exact.values() for r in rows) if row[1] in ids) if ids else None
+        matcher.knowledge = load_knowledge(db)
         return matcher
 
     def add(self, name, entries):
