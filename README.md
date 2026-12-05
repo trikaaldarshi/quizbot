@@ -11,7 +11,7 @@
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
-![Python test suite](https://img.shields.io/badge/pytest-109%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-120%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
 [🗺️ Roadmap](#roadmap) · [🛠️ Install](#install-on-ubuntu) · [🔐 Login](#login-methods) · [🤖 Bot commands](#bot-commands) · [🎛️ Controls](#bot-controls) · [💻 SSH commands](#ssh-service-commands) · [📥 CSV](#import-csv-banks)
 
@@ -282,9 +282,15 @@ The candidate-retrieval follow-up fixes qualification/volume paraphrases using h
 
 ## Context Knowledge and administration
 
-Use **Context Knowledge** to preview reviewed topic facts, or upload the [fictional sample](examples/knowledge-delisting.json) to try the format. Knowledge answers cite the stored source. Existing CSV banks remain available. Use **Copyable Text** or `/plain` for standard Telegram messages when your client has difficulty forwarding Rich Messages.
+Use **Context Knowledge** to preview reviewed topic facts, or upload the [fictional sample](examples/knowledge-delisting.json) to try the format. Knowledge answers cite the stored source. Existing CSV banks remain available. Use standard panel text for standard Telegram messages when your client has difficulty forwarding Rich Messages.
 
 - [Telegram commands and reply preferences](docs/ADMINISTRATION.md)
 - [Knowledge format, import and matching](docs/KNOWLEDGE.md)
 - [Existing Lightsail deployment, migration and rollback](docs/LIGHTSAIL_UPGRADE.md)
 - [Offline benchmark results](docs/CONTEXT_BENCHMARKS.md)
+
+## QuizPulse dashboard
+
+The compact dashboard uses plain Telegram messages and inline buttons for Hosts, Groups, bulk CSV and Context uploads, deletion, Test Question, Status, monitoring, reply permission and Settings. Keep bulk import files generated externally. See the [current workflows and commands](docs/QUIZPULSE.md), [external master prompt](docs/CSV_GENERATION_PROMPT.md), and [backup and upgrade procedure](docs/LIGHTSAIL_UPGRADE.md).
+
+The [validation report](docs/QUIZPULSE_VALIDATION.md) records automated tests, before-and-after latency, and coverage of the supplied administrator questions.

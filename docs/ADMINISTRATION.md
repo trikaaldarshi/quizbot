@@ -25,12 +25,13 @@ Use commands in the private bot chat as owner or authorized operator. The panel 
 | `/rmcontext ID`, `/clearcontext CLEAR` | Confirm fact deletion. |
 | `/testcontext QUESTION` | Test only the knowledge index. |
 | `/test QUESTION` | Test the combined answer engine. |
-| `/plain`, `/rich` | Switch between text with inline buttons and Rich Messages. |
 | `/cancel`, `/start` | Cancel current input or reopen the panel. |
 | `/addcsv` in Saved Messages | Import a CSV using its caption or a reply. |
 
 Start Preview clears Emergency Stop and starts private preview. Use **Group Replies** or `/reply on` to switch to automatically replying across validated, authorized groups with hosts. The stored preference can restore replies on restart after session and group access checks. Emergency Stop persists independently and blocks restores until cleared. Stop or disable invalidates pending answers that have yet to reach the Telegram send call. Telegram may already have accepted an in-flight send.
 
-Native pickers use an expiring unique request ID. Normalize group access through the connected user session. Cancel closes the keyboard and discards pending selection. If a client cannot forward Rich Messages, choose **Copyable Text** or `/plain`. Telegram controls layout and forwarding restrictions at the chat and client levels.
+Native pickers use an expiring unique request ID. Normalize group access through the connected user session. Cancel closes the keyboard and discards pending selection. The panel sends standard Telegram text with content protection disabled. Telegram controls layout and forwarding restrictions at the chat and client levels.
 
 The panel can report unknown host membership when the connected session lacks permission to check it. A confirmed nonmember is rejected. Numeric host removal works after a user leaves or changes username. Picker identities, access checks, forwarding and client rendering still need a live Telegram smoke test on the deployment account.
+
+See the [current QuizPulse menu and command reference](QUIZPULSE.md) for bulk imports and bank deletion.

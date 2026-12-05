@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import os
+from collections import Counter, deque
+from html import unescape
 from core.normalizer import normalize
 from core.retrieval import tokens, constraints
 import re
@@ -14,9 +16,9 @@ from telethon.errors import FloodWaitError
 DEFAULT_QUESTION_FORMAT = "Q{n}: | Q:"
 
 
-def compile_question_format(value):
+def compile_question_format(value, max_templates=10):
     templates = [part.strip() for part in value.split("|")]
-    if len(value) > 300 or not 1 <= len(templates) <= 10:
+    if len(value) > 330 or not 1 <= len(templates) <= max_templates:
         raise ValueError("Enter up to 10 short question prefixes.")
     patterns = []
     for template in sorted(templates, key=len, reverse=True):
@@ -31,7 +33,7 @@ def compile_question_format(value):
         if template[-1].isalnum() or template.endswith("{n}"):
             pattern += r"(?=\s)"
         if template.casefold() == "q{n}:":
-            separator = r"[:;,'’\-–—−]"
+            separator = r"[:.),;,'’\-–—−]"
             number = r"(?:[1-9][0-9]*|\(\s*[1-9][0-9]*\s*\))"
             pattern = rf"q\s*{number}(?:\s*{separator}\s*|\s+)"
         elif template.casefold() == "q:":
@@ -50,9 +52,10 @@ class Listener:
         self.banks = banks
         self.log = log
         self.max_age = max_age
-        self.question_format, self.question_pattern = compile_question_format(
-            storage.get_question_format() or DEFAULT_QUESTION_FORMAT
-        )
+        configured = storage.get_question_format() or DEFAULT_QUESTION_FORMAT
+        self.question_format, _ = compile_question_format(configured)
+        prefixes = tuple(dict.fromkeys(part.strip() for part in (configured + " | " + DEFAULT_QUESTION_FORMAT).split("|")))
+        self.question_pattern = compile_question_format(" | ".join(prefixes), max_templates=12)[1]
         self.publish_preview = None
         self.hosts = storage.hosts()
         self.context = storage.get_context()
@@ -65,6 +68,9 @@ class Listener:
         self.send_lock = asyncio.Lock()
         self.resume_at = 0.0
         self.last_cleanup = 0.0
+        self.started_at = time.monotonic()
+        self.match_counts = Counter()
+        self.match_latencies = deque(maxlen=100)
 
     def activate(self, mode, group=None):
         self.mode, self.reply_group = mode, group
@@ -82,7 +88,10 @@ class Listener:
     def configure_replies(self, enabled):
         self.storage.save_reply_settings(enabled, self.emergency_stopped)
         self.reply_enabled = enabled
-        self.activate("stopped" if self.emergency_stopped else "multi" if enabled else "preview")
+        if self.mode != "stopped" and not self.emergency_stopped:
+            self.activate("multi" if enabled else "preview")
+        else:
+            self.generation += 1
 
     def replying_to(self, chat_id):
         return bool(self.hosts.get(chat_id)) and not self.emergency_stopped and (
@@ -141,7 +150,10 @@ class Listener:
         if not self.allowed(event, generation):
             return
         # Record non-question edits too, so they can invalidate a pending revision.
-        prefix = self.question_pattern.match(event.raw_text or "")
+        text = event.raw_text or ""
+        if "&" in text:
+            text = unescape(text)
+        prefix = self.question_pattern.match(text.replace("**", "").replace("__", ""))
         revision = int((event.edit_date or event.date).timestamp())
         if event.edit_date:
             revision = max(revision, int(event.date.timestamp())) + 1
@@ -161,6 +173,8 @@ class Listener:
             return
         matcher = self.banks.matcher
         result = matcher.match(question, self.context)
+        self.match_counts[result.method if result.answer is not None else "NO_ANSWER"] += 1
+        self.match_latencies.append(result.elapsed_ns)
         self.log.event("match", chat_id=event.chat_id, message_id=event.id, question=question if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else "[disabled]",
                        answer=result.answer if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else "[disabled]",
                        normalized=normalize(question) if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else "[disabled]",

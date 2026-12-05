@@ -6,12 +6,17 @@ import re
 from collections import defaultdict
 from dataclasses import asdict, dataclass, fields
 from functools import lru_cache
+from datetime import date
 
 from rapidfuzz.distance import Levenshtein
 
 from core.normalizer import normalize
 
 ATTRIBUTES = {
+    "maximum leverage": ("maximum leverage", "max leverage", "highest leverage"),
+    "tick size": ("tick size", "price increment"),
+    "cumulative trading volume": ("cumulative trading volume",),
+    "minimum trading volume": ("minimum trading volume", "required trading volume"),
     "delisting date": ("delisting date", "when will", "when is", "removed", "cease"),
     "delisting time": ("delisting time", "what time", "at what time", "utc"),
     "settlement date": ("settlement date", "when settle", "when will positions settle"),
@@ -101,6 +106,43 @@ def parse_facts(text):
     return output
 
 
+MONTHS = "january february march april may june july august september october november december".split()
+MONTH_NUMBERS = {name: i for i, name in enumerate(MONTHS, 1)}
+MONTH_NUMBERS.update({name[:3]: i for i, name in enumerate(MONTHS, 1)})
+DATE_WORDS = re.compile(r"\b(" + "|".join(MONTH_NUMBERS) + r") (\d{1,2})(?: (20\d{2}))?\b")
+
+
+def clues(text):
+    """Typed date and value clues. Yearless dates are separate lookup keys."""
+    values = set()
+    for match in DATE_WORDS.finditer(text):
+        year = int(match[3]) if match[3] else None
+        try:
+            value = date(year or 2000, MONTH_NUMBERS[match[1]], int(match[2]))
+        except ValueError:
+            continue
+        values.add(("date", value.isoformat() if year else value.strftime("%m-%d")))
+    for match in re.finditer(r"\b20\d{2}-\d{2}-\d{2}\b", text):
+        values.add(("date", match[0]))
+    for match in re.finditer(r"\b(\d+(?:\.\d+)?) (x|usdt|usd|usdc|utc|%)\b|\b(\d+(?:\.\d+)?) (%)", text):
+        values.add(("value", f"{match[1] or match[3]} {match[2] or match[4]}"))
+    for match in re.finditer(r"\b(\d{1,2})(?::(\d{2}))? (am|pm) utc\b|\b(\d{1,2}):(\d{2}) utc\b", text):
+        hour = (int(match[1]) % 12 + (12 if match[3] == "pm" else 0)) if match[1] else int(match[4])
+        values.add(("time", f"{hour:02}:{int(match[2] or match[5] or 0):02}"))
+    return values
+
+
+def event_kind(text):
+    words = set(text.split())
+    if words & {"delisting", "delisted", "settled", "delist"}:
+        return "delisting"
+    if words & {"listing", "listed", "listings"}:
+        return "listing"
+    if "competition" in words or "campaign" in words:
+        return "campaign"
+    return None
+
+
 class Knowledge:
     def __init__(self, facts):
         self.scopes = defaultdict(lambda: defaultdict(list))
@@ -108,9 +150,27 @@ class Knowledge:
         self.terms = defaultdict(set)
         self.aliases = defaultdict(set)
         self.symbols = defaultdict(list)
+        self.related = defaultdict(list)
+        self.by_clue = defaultdict(set)
+        self.by_event = defaultdict(set)
+        self.by_edition = defaultdict(set)
+        self.unverified_entities = defaultdict(set)
         for fact in facts:
             scope = normalize(fact.topic), normalize(fact.event_version)
             attribute = normalize(fact.attribute)
+            if not fact.verified:
+                self.unverified_entities[scope[1], event_kind(normalize(fact.event_type))].add(normalize(fact.entity))
+            if fact.verified:
+                record = (*scope, normalize(fact.entity), normalize(fact.event_type))
+                self.related[record].append(fact)
+                kind = event_kind(record[3])
+                if kind:
+                    self.by_event[kind].add(record)
+                self.by_edition[scope[1]].add(record)
+                for clue in clues(normalize(f"{fact.value} {fact.units}")):
+                    self.by_clue[clue].add(record)
+                    if clue[0] == "date" and len(clue[1]) == 10:
+                        self.by_clue["date", clue[1][5:]].add(record)
             self.scopes[scope][attribute].append(fact)
             self.aliases[scope].update((normalize(alias), attribute) for alias in fact.synonyms)
             self.aliases[scope].add((attribute, attribute))
@@ -122,11 +182,140 @@ class Knowledge:
                 self.symbols[len(name)].append(name)
         self.match = lru_cache(maxsize=256)(self._match)
 
+    def reverse(self, key, scope, named_scopes):
+        words = set(key.split())
+        if not words & {"which", "what"} or not words & {
+                "contract", "contracts", "company", "token", "tokens", "pair", "pairs", "instrument", "instruments"}:
+            return None, "unmatched"
+        requested = clues(key)
+        date_roles = {}
+        for match in DATE_WORDS.finditer(key):
+            preceding = key[:match.start()].rsplit(" ", 5)[-5:]
+            if any(word.startswith(("deposit", "withdraw")) for word in preceding):
+                role = "deposit" if any(word.startswith("deposit") for word in preceding) else "withdrawal"
+            elif any(word.startswith(("end", "clos")) for word in preceding):
+                role = "end"
+            else:
+                continue
+            for clue in clues(match[0]):
+                date_roles[clue] = role
+        kind = event_kind(key)
+        plural = bool(words & {"contracts", "tokens", "pairs", "instruments"})
+        expected = next((n for token, n in (("two", 2), ("three", 3), ("four", 4)) if token in words), None)
+        relative = words & {"recently", "latest", "upcoming", "today"} or "this week" in key
+        if words & {"not", "except", "without", "before", "after"}:
+            return None, "unsupported_reverse_condition"
+        if not kind and not requested:
+            return None, "unmatched"
+        batch = scope and scope[0] == "batch"
+        if relative and not requested and not batch:
+            return None, "relative_scope_required"
+        if ("upcoming" in words or "this week" in key or "today" in words) and not any(
+                typ == "date" and len(value) == 10 for typ, value in requested):
+            return None, "relative_scope_required"
+        postings = [self.by_clue.get(clue, set()) for clue in requested]
+        if kind:
+            postings.append(self.by_event.get(kind, set()))
+        if scope:
+            postings.append(self.by_edition.get(scope[1], set()))
+        if not postings:
+            return None, "unmatched"
+        candidates = set.intersection(*map(set, sorted(postings, key=len)))
+        if not candidates or len(candidates) > 128:
+            return None, "missing_fact" if self.related else "unmatched"
+        # Require all clues in the same verified entity/topic/edition/event record.
+        compatible = {}
+        symbols = set(SYMBOL.findall(key))
+        for record in candidates:
+            topic, edition, entity, event_type = record
+            if named_scopes and (topic, edition) not in named_scopes:
+                continue
+            if scope and not batch and scope != (topic, edition):
+                continue
+            if "spot" in words and "spot" not in event_type.split():
+                continue
+            if words & {"perpetual", "perp"} and not set(event_type.split()) & {"perpetual", "perp"}:
+                continue
+            if "alpha" in words and "alpha" not in f"{topic} {event_type}".split():
+                continue
+            if symbols and entity not in symbols:
+                continue
+            facts = self.related[record]
+            matched = {}
+            for fact in facts:
+                attr = normalize(fact.attribute)
+                matched.setdefault(attr, []).append(fact)
+            if any(len({(f.value, f.units, f.conditions) for f in facts}) > 1 for facts in matched.values()):
+                return None, "conflicting_facts"
+            evidence = []
+            for clue in requested:
+                matches = []
+                for fact in facts:
+                    attr = normalize(fact.attribute)
+                    if clue[0] == "date":
+                        attribute_words = set(attr.split())
+                        role = date_roles.get(clue)
+                        roles = {
+                            "deposit": {"deposit", "deposits"},
+                            "withdrawal": {"withdrawal", "withdrawals"},
+                            "end": {"end", "ending", "deadline", "close"},
+                        }
+                        if role and not attribute_words & roles[role]:
+                            continue
+                        if not role and attribute_words & (roles["deposit"] | roles["withdrawal"]):
+                            continue
+                        if not role and kind == "listing" and not attribute_words & {"listing", "listed"}:
+                            continue
+                    if clue[0] == "value" and clue[1].endswith(" x") and "leverage" not in attr:
+                        continue
+                    if clue[0] == "value" and "rewards" in words and not set(attr.split()) & {"reward", "rewards", "pool"}:
+                        continue
+                    available = clues(normalize(f"{fact.value} {fact.units}"))
+                    available |= {("date", val[5:]) for typ, val in available if typ == "date" and len(val) == 10}
+                    if clue in available:
+                        matches.append(fact)
+                if not matches:
+                    break
+                evidence.extend(matches)
+            else:
+                if any(fact.conditions for fact in evidence):
+                    if any(normalize(fact.conditions) not in key for fact in evidence if fact.conditions):
+                        continue
+                compatible.setdefault(entity, []).extend(evidence or facts)
+        if not compatible:
+            return None, "missing_fact"
+        if (not plural and len(compatible) != 1) or (expected and len(compatible) != expected):
+            return None, "ambiguous_entity"
+        if batch and plural and self.unverified_entities.get((scope[1], kind), set()) - compatible.keys():
+            return None, "incomplete_entity_list"
+        if plural and expected is None and not batch:
+            return None, "list_scope_required"
+        if plural and not expected and len(compatible) < 2:
+            return None, "incomplete_entity_list"
+        answers = []
+        for entity, evidence in sorted(compatible.items()):
+            first = evidence[0]
+            sources = ", ".join(sorted({fact.source for fact in evidence}))
+            editions = ", ".join(sorted({fact.event_version for fact in evidence}))
+            answers.append(f"{first.entity} · {editions}\nSource: {sources}")
+        answer = "\n".join(answers)
+        return (answer, "knowledge") if len(answer) <= 4000 else (None, "answer_too_long")
+
     def _match(self, key, active):
         padded = f" {key} "
         words = set(key.split())
         names = {name for word in words for name in self.terms.get(word, ()) if f" {name} " in padded}
         scope = tuple(map(normalize, active)) if active else None
+        named_scopes = set().union(*(self.names[name] for name in names))
+        reverse, reason = self.reverse(key, scope, named_scopes)
+        if reason != "unmatched":
+            return reverse, reason
+        if scope and scope[0] == "batch":
+            edition = scope[1]
+            options = {candidate for name in names for candidate in self.names[name] if candidate[1] == edition}
+            if len(options) != 1:
+                return None, "ambiguous_topic" if options else "unmatched"
+            scope = next(iter(options))
         symbols = set(SYMBOL.findall(key))
         unknown = symbols - self.names.keys()
         if unknown:
@@ -145,6 +334,8 @@ class Knowledge:
         if len(symbols) > 1 and (names or scope in self.scopes):
             return None, "ambiguous_entity"
         scoped = set().union(*(self.names[name] for name in names))
+        if words & {"now", "updated"} and not active and scoped:
+            return None, "event_version_required"
         if scope:
             if scoped and scope not in scoped:
                 return None, "conflicting_topic"
@@ -205,6 +396,6 @@ class Knowledge:
             value = " ".join(filter(None, (fact.value, fact.units)))
             condition = f" ({fact.conditions})" if fact.conditions else ""
             sources = ", ".join(sorted({item.source for item in matches}))
-            answers.append(f"{attribute.capitalize()}: {value}{condition}\nSource: {sources}")
+            answers.append(f"{attribute.capitalize()}: {value}{condition}\nSource: {sources}\nEdition: {fact.event_version}")
         answer = "\n\n".join(answers)
         return (answer, "knowledge") if len(answer) <= 4000 else (None, "answer_too_long")

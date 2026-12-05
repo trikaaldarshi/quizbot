@@ -1,0 +1,42 @@
+In the Mantle (MNT) Puzzle Hunt, how many puzzle pieces must you complete in a row to earn a Lucky Draw entry with a 100% win rate?
+In the Stock Buzz competition ending on October 14, what is the minimum trading volume required on Micron (MUUSDT) to qualify for the 100,000 USDT leaderboard?
+How many Pieverse tokens are available in the Token Splash campaign?
+How many top AI subaccounts ranked by P&L share the 1,000,000 USDT AI Showdown pool?
+What cumulative trading volume is now required to unlock the maximum 3,200,000 USDT Squad Showdown pool?
+On what exact date does WSOT 2026 officially end?
+In the Make Your Move campaign, what is the minimum number of visa stamps required to share the main trading prize pool?
+Under Bybit's extended short-dated options fee promotion running through October 31, what is the reduced transaction fee cap, down from 7%?
+What is the total prize pool up for grabs in the STABLE Token Splash ending on October 27?
+How many qualifying members must a Squad Leader recruit to validate a squad?
+Which smartphone prize is featured in the upcoming November 18 Lucky Wednesday draw?
+What is the minimum derivatives trading volume required to qualify for the South Asia WSOT Showdown?
+Which newly listed AI company's stock and TradFi Perp are featured in the new TradFi tasks on the WSOT Task page?
+In the Mantle Puzzle Hunt, how many pieces must you align in a row to get a guaranteed lucky spin?
+Which company's perpetual contract is featured in the latest Stock Buzz competition ending on October 29 with up to 100,000 USDT in rewards?
+What minimum UTA equity balance must you hold to activate on PnL leaderboards?
+Under WSOT 2026 fair-play rules, cancelling more than how many orders per minute can lead to disqualification?
+What is the first-place prize reward in the regional South Asia WSOT Showdown?
+How many equity weight-class tiers make up the WSOT 2026 Individual Showdown?
+What is the total token prize pool allocated for the new KII Spot Alpha Token Splash running through October 21?
+What car model is featured as the mega grand prize in the Lucky Wednesday draws?
+In the Global Assets TradFi Perps leaderboard, which order type's volume counts toward rankings?
+On which day of the week are the recurring WSOT 2026 lucky draws held?
+What is the total prize pool allocated for the AI Showdown track?
+How many virtual cities are featured in the WSOT 2026 Preheat Quest?
+What is the maximum USDT total prize pool allocated for the Individual Showdown track?
+Which two perpetual contracts were delisted and auto-settled on October 16, 2026?
+Which perpetual contract was newly listed on Bybit on October 1, 2026, offering up to 20x leverage?
+Which perpetual contract was officially delisted and settled today, October 10, at 9:00 AM UTC?
+Which two crypto perpetual contracts were newly listed on Bybit on October 16, 2026?
+Which token's Spot trading pair is scheduled to be delisted from Bybit on October 28, with deposits halting on October 27?
+q7: which tokens recently listed on Alpha ?
+q7: What is the tick size for DISUSDT TradFi Perpetual?
+What does the new POV order type on Bybit Spot stand for?
+What does WSOT stand for?
+What does the Web3 governance acronym DAO stand for?
+What is the max leverage you can use on Bybit for the BTCUSDT pair?
+Since perpetual futures never expire, what regular fee mechanism stops the contract price from drifting away from the actual spot index?
+Which popular token standard is used to create fungible tokens on the Ethereum network?
+What is the smallest unit of Bitcoin called?
+Roughly how often, in years, does a Bitcoin halving event occur?
+Q8: What is the maximum leverage?

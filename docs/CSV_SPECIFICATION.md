@@ -44,3 +44,5 @@ Known dynamic-price queries containing current/live/today/now are rejected. CSV 
 ## Paraphrase retrieval
 
 Questions and aliases retain direct lookup precedence. Approximate retrieval separates campaign/scope, task/track, ranks, requested attributes and other factual constraints from supporting wording. Volume qualification phrases can express a minimum-volume requirement. Eligibility questions retain their separate meaning. Additional conversational terms vote for candidates through weighted postings instead of imposing an all-token intersection. Unknown or conflicting hard fields still abstain. See [matching validation](PARAPHRASE_MATCHING.md) for scoring and limits. The CSV contract and supplied entry text remain unchanged.
+
+QuizPulse accepts up to ten documents per CSV upload session. Each valid file remains a separate bank after confirmation. Duplicate bytes, duplicate questions and unresolved answer clashes are reported during review. Deleting CSV banks does not affect Context JSON knowledge. Automatic question-prefix detection accepts `Q1:`, `Q1.`, `Q1)`, lowercase and bold formatting without changing the CSV fields.

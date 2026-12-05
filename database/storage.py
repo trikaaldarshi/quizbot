@@ -38,6 +38,17 @@ CREATE TABLE IF NOT EXISTS reply_settings (
 CREATE TABLE IF NOT EXISTS reply_authorizations (
     group_id INTEGER PRIMARY KEY REFERENCES groups ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS csv_imports (
+    bank_id INTEGER PRIMARY KEY REFERENCES banks ON DELETE CASCADE,
+    digest TEXT UNIQUE NOT NULL, imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS knowledge_banks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, digest TEXT UNIQUE,
+    imported_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS host_names (
+    user_id INTEGER PRIMARY KEY, label TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS knowledge (
     id TEXT PRIMARY KEY, payload TEXT NOT NULL
 );
@@ -56,6 +67,13 @@ class Storage:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            knowledge_columns = {row[1] for row in db.execute("PRAGMA table_info(knowledge)")}
+            if "bank_id" not in knowledge_columns:
+                db.execute("ALTER TABLE knowledge ADD COLUMN bank_id INTEGER REFERENCES knowledge_banks ON DELETE CASCADE")
+            if db.execute("SELECT 1 FROM knowledge WHERE bank_id IS NULL LIMIT 1").fetchone():
+                bank = db.execute("INSERT INTO knowledge_banks(name, imported_at) VALUES ('Legacy knowledge', NULL)").lastrowid
+                db.execute("UPDATE knowledge SET bank_id=? WHERE bank_id IS NULL", (bank,))
+            db.execute("CREATE INDEX IF NOT EXISTS knowledge_bank ON knowledge(bank_id)")
             columns = {row[1] for row in db.execute("PRAGMA table_info(messages)")}
             if "fingerprint" not in columns:
                 db.execute("ALTER TABLE messages ADD COLUMN fingerprint TEXT NOT NULL DEFAULT ''")

@@ -1,6 +1,6 @@
 # Created by @shuklaji
 
-"""Owner-only Telegram Rich Message control panel."""
+"""Telegram text and inline-keyboard administration panel."""
 
 import asyncio
 import csv
@@ -28,43 +28,50 @@ from aiogram.types import (
 )
 from telethon.tl.types import User
 
-from core.listener import DEFAULT_QUESTION_FORMAT
 from handlers.csv_import import parse_csv
+from handlers.bank_panel import BankPanel
 from handlers.groups import resolve_group, resolve_user
 
 MENU = {
     "statistics": ("Statistics", "📊", "5870930636742595124", "primary"),
     "knowledge": ("Context Knowledge", "📚", None, "primary"),
-    "reply_on": ("Group Replies: OFF · Enable", "▶", None, "success"),
-    "reply_off": ("Group Replies: ON · Disable", "■", None, "danger"),
-    "copy": ("Copyable Text", "📄", None, "primary"),
+    "reply_on": ("Replies OFF", "▶", None, "success"),
+    "reply_off": ("Replies ON", "■", None, "danger"),
+    "upload_context": ("Upload Context", "", None, "primary"),
+    "delete_csv": ("Delete CSV", "", None, "danger"),
+    "delete_context": ("Delete Context", "", None, "danger"),
+    "review_upload": ("Done / Review", "", None, "primary"),
+    "import_upload": ("Import All Valid", "", None, "success"),
+    "bank_prev": ("Previous", "", None, "primary"),
+    "bank_next": ("Next", "", None, "primary"),
+    "delete_selected": ("Delete Selected", "", None, "danger"),
+    "delete_all": ("Delete All", "", None, "danger"),
+    "commit_delete": ("Confirm Delete", "", None, "danger"),
     "group_prev": ("Previous Groups", "◀", None, "primary"),
     "group_next": ("Next Groups", "▶", None, "primary"),
     "host_prev": ("Previous Hosts", "◀", None, "primary"),
     "host_next": ("Next Hosts", "▶", None, "primary"),
     "preview": ("Start Preview", "▶", "5870921127685001066", "success"),
     "stop": ("Emergency Stop", "🛑", "5213125716408808971", "danger"),
-    "hosts": ("Quiz Hosts", "⭐️", "6086888571707339638", "primary"),
+    "hosts": ("Hosts", "⭐️", "6086888571707339638", "primary"),
     "groups": ("Groups", "👥", "6311899902595047244", "primary"),
     "settings": ("Settings", "⚙", "6215316464748995732", "primary"),
-    "fixed": ("Fixed Terms", "🔎", "5818687127000452892", "primary"),
     "csv": ("Upload CSV", "🗂", "5766994197705921104", "primary"),
     "banks": ("Question Banks", "🔎", "5818687127000452892", "primary"),
     "context": ("Event Context", "🔄", "6215242857599477683", "primary"),
     "test": ("Test Question", "👀", "6215345988354187078", "primary"),
     "phone_login": ("Login by Phone", "📸", "6217445123555336373", "primary"),
     "session": ("Login & Session", "📸", "6217445123555336373", "primary"),
-    "status": ("Status & Logs", "📊", "5870930636742595124", "primary"),
+    "status": ("Status", "📊", "5870930636742595124", "primary"),
     "help": ("Help", "ℹ️", "6215374700210561803", "primary"),
     "health": ("Health Check", "💚", "6201713259645507075", "primary"),
-    "format": ("Question Format", "⚙", "6215316464748995732", "primary"),
     "home": ("Back", "◀️", "5877629862306385808", "link"),
     "confirm": ("Confirm", "✅", "5357069174512303778", "success"),
     "cancel": ("Cancel", "✖️", "5974083768233760323", "danger"),
 }
 HOME = (
-    "preview", "stop", "hosts", "groups", "csv", "banks", "context",
-    "test", "session", "status", "format", "health", "help", "fixed", "settings", "reply_on", "knowledge", "statistics",
+    "hosts", "groups", "csv", "upload_context", "delete_csv", "delete_context",
+    "test", "status", "preview", "reply_on", "settings",
 )
 ACTION_STYLES = {
     "pick_group": ("👥", "6311899902595047244", "primary"),
@@ -76,8 +83,6 @@ ACTION_STYLES = {
     "reply": ("▶️", "6102907657260114249", "primary"),
     "delete_bank": (None, None, "danger"),
     "delete_answer": (None, None, "danger"),
-    "set_format": ("✏️", "6086830628303545708", "primary"),
-    "reset_format": ("🔄", "6217268849507573473", "primary"),
     "set_context": ("✏️", "6086830628303545708", "primary"),
     "clear_context": ("🔄", "6217268849507573473", "primary"),
     "raw_logs": ("📋", "5312445916005826522", "primary"),
@@ -88,7 +93,7 @@ ACTION_STYLES = {
 ACTION_LABELS = {
     "raw_logs": "Raw JSON Logs", "pick_group": "Select Group", "pick_hosts": "Select Hosts",
     "clear_context": "Clear Context", "logs": "Recent Logs", "ping": "Telegram Ping",
-    "refresh_health": "Run Check", "reset_format": "Reset Default",
+    "refresh_health": "Run Check",
 }
 ACTIONS = {
     "drop_group": ("Remove Group", "Enter a group ID or username."),
@@ -106,20 +111,16 @@ ACTIONS = {
     "add_answer": ("Add Q&A", "Send Q: question and A: answer on separate lines."),
     "delete_bank": ("Delete Bank", "Send BANK_ID."),
     "delete_answer": ("Delete Answer", "Send ENTRY_ID. Test Question displays entry IDs."),
-    "set_format": ("Change Format", "Send the prefix as it appears in the group. "
-                   "Use {n} for the question number. Separate alternatives with |. "
-                   "Example: Ques {n}: | Question:"),
     "set_context": ("Set Context", "Send CATEGORY followed by EVENT_VERSION."),
 }
 ACTION_STYLES.update({key: (None, None, "primary") for key in ACTIONS if key not in ACTION_STYLES})
 SCREENS = {
-    "statistics": ("/statistics", ()),
     "knowledge": ("/listcontext", ("add_knowledge", "view_knowledge", "edit_knowledge", "remove_knowledge", "clear_knowledge", "test_knowledge")),
     "hosts": ("/listhosts", ("add_host", "pick_hosts", "remove_host")),
     "groups": ("/listgroups", ("add_group", "pick_group", "reply", "revoke_reply", "drop_group")),
     "banks": ("/listcsv", ("add_answer", "delete_bank", "delete_answer")),
     "context": ("/context", ("set_context", "clear_context")),
-    "status": ("/status", ("health", "logs", "ping")),
+    "status": ("/status", ("logs", "ping")),
     "logs": ("/logs", ("raw_logs",)),
     "ping": ("/ping", ()),
     "help": ("/help", ()),
@@ -147,6 +148,10 @@ def emoji(icon, identifier):
 
 def rich_button(key, revision=None):
     data = f"qb:{revision}:{key}" if revision else f"qb:{key}"
+    if key.startswith("mark_bank:"):
+        return RichMessageButton(text=key.split(":", 2)[2], style="primary", callback_data=data)
+    if key.startswith("unqueue:"):
+        return RichMessageButton(text=f"Remove {int(key.split(':')[1])+1}", style="danger", callback_data=data)
     if key.startswith("drop_host:"):
         return RichMessageButton(text="Remove " + key.split(":", 1)[1], style="danger", callback_data=data)
     if key.startswith("select_group:"):
@@ -182,7 +187,7 @@ def article(title, body="", actions=(), *, rows=(), contact=None, show_credit=Fa
     return InputRichMessage(blocks=blocks, skip_entity_detection=True)
 
 
-class Panel:
+class Panel(BankPanel):
     def __init__(self, bot, commands, manager_url, *, user_id=None, has_access=None, phone_login=None):
         self.bot = bot
         self.commands = commands
@@ -204,7 +209,12 @@ class Panel:
         self.removed_selection = set()
         self.back = "home"
         self.screen_text = ""
-        self.plain = False
+        self.upload_queues = {"csv": [], "context": []}
+        self.upload_review = None
+        self.bank_kind = "csv"
+        self.bank_selection = set()
+        self.bank_page = 0
+        self.bank_deletion = None
 
     def authorized(self, chat, user):
         return (
@@ -214,11 +224,19 @@ class Panel:
 
     async def render(self, title="Control Panel", body="", actions=HOME, *, rows=()):
         self.showing_home = actions == HOME
-        if self.showing_home and self.latest_preview:
-            body = f"{body}\n\nLatest private preview\n{self.latest_preview}" if body else self.latest_preview
-        actions = tuple("reply_off" if key == "reply_on" and
-                        getattr(self.commands.listener, "reply_enabled", False) else key
-                        for key in actions) if "reply_on" in actions and hasattr(self.commands, "listener") else actions
+        if self.showing_home:
+            title = "QuizPulse" if title == "Control Panel" else title
+            body = body or "Created by @shuklaji"
+            if hasattr(self.commands, "dashboard"):
+                body = (await self.commands.dashboard()) + ("\n\n" + body if body else "")
+            if self.latest_preview:
+                body += f"\n\nLatest private preview\n{self.latest_preview}"
+        listener = getattr(self.commands, "listener", None)
+        actions = tuple(
+            "reply_off" if key == "reply_on" and getattr(listener, "reply_enabled", False)
+            else "stop" if key == "preview" and self.showing_home and getattr(listener, "mode", "stopped") != "stopped"
+            else key for key in actions
+        )
         from core.metrics import EventLog
         log = getattr(self.commands, "log", None)
         if isinstance(log, EventLog):
@@ -226,31 +244,13 @@ class Panel:
             rows = tuple(tuple(log.redact(value) for value in row) for row in rows)
         revision = secrets.token_hex(4)
         self.screen_text = "\n".join([title, body, *(" · ".join(row) for row in rows)]).strip()
-        content = article(title, body, (*actions, "copy"), rows=rows,
-                          show_credit=self.showing_home, revision=revision)
-        if self.message_id is not None and not self.plain:
-            try:
-                await self.bot.edit_message_text(chat_id=self.owner, message_id=self.message_id,
-                                                 rich_message=content)
-                self.revision = revision
-                return
-            except TelegramBadRequest:
-                self.message_id = None
-        if not self.plain:
-            try:
-                message = await self.bot.send_rich_message(chat_id=self.owner, rich_message=content,
-                                                           protect_content=False)
-            except TelegramBadRequest:
-                self.plain = True
-            else:
-                self.message_id, self.revision = message.message_id, revision
-                return
         buttons = []
-        for key in (*actions, "copy"):
+        for key in actions:
             button = rich_button(key, revision)
             label = button.text if isinstance(button.text, str) else "".join(
                 item for item in button.text if isinstance(item, str)).strip()
-            buttons.append(InlineKeyboardButton(text=label, callback_data=button.callback_data))
+            style = button.style if button.style in {"primary", "success", "danger"} else None
+            buttons.append(InlineKeyboardButton(text=label, callback_data=button.callback_data, style=style))
         markup = InlineKeyboardMarkup(inline_keyboard=[buttons[i:i+2] for i in range(0, len(buttons), 2)])
         if self.message_id is not None:
             try:
@@ -258,7 +258,9 @@ class Panel:
                                                  text=self.screen_text[:3900], reply_markup=markup)
                 self.revision = revision
                 return
-            except TelegramBadRequest:
+            except TelegramBadRequest as exc:
+                if "message is not modified" in exc.message.lower():
+                    return
                 self.message_id = None
         message = await self.bot.send_message(chat_id=self.owner, text=self.screen_text[:3900],
                                               reply_markup=markup, protect_content=False)
@@ -330,35 +332,36 @@ class Panel:
                 return
             if message.message_id != self.message_id or revision != self.revision:
                 return
-            if key in {"preview", "confirm", "reply_on"} and arrival_generation != self.commands.listener.generation:
+            if key in {"preview", "confirm", "reply_on"} and arrival_generation != getattr(self.commands.listener, "generation", 0):
                 await self.render("Monitoring changed", "Retry from the current menu.")
                 return
             try:
                 await self.navigate(key)
             except (ValueError, csv.Error):
-                await self.render("Check the supplied values", actions=("home",))
+                await self.render("Check the supplied values", actions=("cancel", "home"))
             except Exception as exc:
                 self.commands.log.event("panel_error", error_type=type(exc).__name__)
                 await self.render("Action unavailable", "Check Health Check or try again.", ("health", "home"))
 
     async def navigate(self, key):
-        if key in {"plain", "rich"}:
-            self.plain = key == "plain"
-            self.message_id = None
-            key = "home"
-        if key == "copy":
-            for offset in range(0, len(self.screen_text), 3900):
-                await self.bot.send_message(chat_id=self.owner, text=self.screen_text[offset:offset+3900],
-                                            protect_content=False)
-            return
         if self.phone_login and self.input_mode == "phone_login":
             await self.phone_login.cancel()
         if self.input_mode in {"pick_group", "pick_hosts"}:
             await self.restore_keyboard()
+        if key in {"home", "cancel"}:
+            if self.input_mode and self.input_mode.startswith("upload_"):
+                self.upload_queues[self.input_mode.removeprefix("upload_")].clear()
+            if self.upload_review:
+                self.upload_queues[self.upload_review[0]].clear()
+            self.upload_review = self.bank_deletion = None
+        elif key != "commit_delete":
+            self.bank_deletion = None
         previous = self.pending
         self.pending = None
         self.input_mode = None
-        if key == "cancel" and self.back != "home":
+        if key.startswith(("mark_bank:", "unqueue:")) or key in {"csv", "upload_context", "review_upload", "import_upload", "delete_csv", "delete_context", "bank_prev", "bank_next", "delete_selected", "delete_all", "commit_delete"}:
+            await self.bank_action(key)
+        elif key == "cancel" and self.back != "home":
             target, self.back = self.back, "home"
             await self.navigate(target if hasattr(self.commands, "storage") else "home")
         elif key in {"reply_on", "reply_off"}:
@@ -392,15 +395,7 @@ class Panel:
         elif key.startswith("select_group:"):
             await self.submit("add_group", key.split(":", 1)[1])
         elif key in {"home", "cancel"}:
-            await self.render(body=(
-                "Welcome to Quizbot\n\n"
-                "Connect your Telegram account from Login & Session, then configure Groups and Quiz Hosts. "
-                "Upload your verified CSV question bank and use Test Question to check retrieval.\n\n"
-                "Start Preview displays matched answers privately here. Enable Group Replies from Groups "
-                "when the organizer authorizes automated participation.\n\n"
-                "Use Question Format to change question prefixes, Event Context to choose an edition, "
-                "and Health Check to inspect connectivity. Emergency Stop pauses monitoring immediately."
-            ))
+            await self.render()
         elif key == "confirm" and previous:
             result = await self.execute(*previous)
             target = self.back
@@ -415,7 +410,7 @@ class Panel:
         elif key == "raw_logs":
             await self.render("Raw JSON Logs", await self.execute("/logs", "raw"), ("home",))
         elif key == "settings":
-            await self.render("Settings", await self.execute("/status"), ("groups", "hosts", "format", "context", "home"))
+            await self.render("Settings", await self.execute("/status"), ("session", "context", "home"))
         elif key in {"pick_group", "pick_hosts"}:
             if key == "pick_hosts" and self.commands.storage.selected_group() is None:
                 await self.render("Set Group first", actions=("groups", "home"))
@@ -443,11 +438,6 @@ class Panel:
             except TelegramBadRequest:
                 self.input_mode = "add_group" if key == "pick_group" else "add_host"
                 await self.render("Selection unavailable", "Enter a username or ID. /dialogs lists accessible groups.", ("cancel",))
-        elif key == "fixed":
-            self.input_mode = "fixed"
-            await self.render("Fixed Terms", "Upload your terms CSV with question and answer headers. "
-                              "Use aliases for abbreviations. Delete any bank from Question Banks → Delete Bank.",
-                              ("banks", "cancel"))
         elif key in SCREENS:
             command, actions = SCREENS[key]
             title = MENU[key][0] if key in MENU else ACTION_LABELS[key]
@@ -468,14 +458,8 @@ class Panel:
             except Exception:
                 connected = False
             status = "Connected" if connected else "Session needs setup or is unavailable"
-            actions = ("phone_login", "health", "home") if self.phone_login else ("health", "home")
+            actions = ("phone_login", "settings", "home") if self.phone_login else ("settings", "home")
             await self.render("Login & Session", status, actions)
-        elif key in {"format", "reset_format"}:
-            listener = self.commands.listener
-            if key == "reset_format":
-                listener.set_question_format(DEFAULT_QUESTION_FORMAT)
-            await self.render("Question Format", f"Active: {listener.question_format}",
-                              ("set_format", "reset_format", "home"))
         elif key == "clear_context":
             await self.render("Event Context", await self.execute("/context", "clear"), ("context", "home"))
         elif key in ACTIONS or key in {"csv", "test"}:
@@ -494,15 +478,41 @@ class Panel:
         if message.chat.type != "private":
             return
         if not self.authorized(message.chat, message.from_user):
-            if message.text in {"/start", "/help"}:
-                content = article(
-                    [emoji("✋", "6215291760097109341"), " You’re not allowed to use this bot"],
-                    contact=self.manager_url,
-                )
-                await self.bot.send_rich_message(chat_id=message.chat.id, rich_message=content, protect_content=False)
+            if message.text in {"/start", "/help", "/menu"}:
+                await self.bot.send_message(chat_id=message.chat.id, text="You’re not allowed to use this bot.",
+                                            protect_content=False)
             return
+        parts = (message.text or "").split(maxsplit=1)
+        command = parts[0].split("@", 1)[0].lower() if parts else ""
+        argument = parts[1].strip() if len(parts) == 2 else ""
+        urgent = command == "/stop" or command == "/reply" and argument.casefold() == "off"
+        urgent_result = await self.execute(command, argument.casefold()) if urgent else None
         async with self.lock:
             if not self.authorized(message.chat, message.from_user):
+                return
+            if urgent:
+                if self.input_mode in {"pick_group", "pick_hosts"}:
+                    await self.restore_keyboard()
+                if self.input_mode == "phone_login":
+                    await self.phone_login.cancel()
+                self.pending = self.input_mode = self.bank_deletion = None
+                self.upload_review = None
+                await self.render(body=urgent_result)
+                return
+            if command in {"/start", "/menu", "/settings", "/status", "/cancel", "/help", "/addcsv", "/delcsv", "/delcontext"}:
+                key = {"/start": "home", "/menu": "home", "/settings": "settings",
+                       "/status": "status", "/cancel": "cancel", "/help": "help",
+                       "/addcsv": "csv", "/delcsv": "delete_csv", "/delcontext": "delete_context"}[command]
+                await self.navigate(key)
+                if command in {"/delcsv", "/delcontext"} and argument:
+                    try:
+                        self.bank_selection = {int(item) for item in argument.split()}
+                        await self.confirm_deletion()
+                    except ValueError:
+                        await self.deletion_screen("Choose valid bank IDs.\n\n")
+                return
+            if command == "/addcontext" and not argument:
+                await self.navigate("upload_context")
                 return
             try:
                 shared_chat = getattr(message, "chat_shared", None)
@@ -523,8 +533,9 @@ class Panel:
                     elif mode == "pick_hosts" and shared_users:
                         if group != self.commands.storage.selected_group():
                             raise ValueError("The selected group changed.")
-                        ids = sorted({user.user_id for user in shared_users.users})
-                        labels = [await resolve_user(self.commands.client, str(user), group) for user in ids]
+                        users = {user.user_id: getattr(user, "username", None) for user in shared_users.users}
+                        labels = await asyncio.gather(*(resolve_user(self.commands.client, str(user), group, username)
+                                                        for user, username in users.items()))
                         if not labels or not self.authorized(message.chat, message.from_user):
                             return
                         self.pending = ("/addhosts", f"{group} " + " ".join(str(user) for user, _ in labels))
@@ -547,7 +558,7 @@ class Panel:
                 await self.render("Selection unavailable", "Verify userbot access or enter an ID or username.", ("groups", "hosts", "cancel"))
                 return
             mode = self.input_mode
-            if mode == "phone_login" and message.text not in {"/start", "/help", "/cancel"}:
+            if mode == "phone_login" and command not in COMMAND_MODES and command not in READ_COMMANDS:
                 deletion_failed = False
                 try:
                     await self.bot.delete_message(chat_id=message.chat.id, message_id=message.message_id)
@@ -566,17 +577,13 @@ class Panel:
                 await self.render("Login by Phone", result,
                                   ("cancel",) if self.input_mode else ("session", "home"))
                 return
-            if message.text in {"/plain", "/rich"}:
-                await self.navigate(message.text[1:])
-                return
             if message.text == "/cancel":
                 await self.navigate("cancel")
                 return
-            parts = (message.text or "").split(maxsplit=1)
-            command = parts[0].split("@", 1)[0].lower() if parts else ""
-            argument = parts[1].strip() if len(parts) == 2 else ""
             if command in COMMAND_MODES or command in READ_COMMANDS:
                 try:
+                    if mode == "phone_login":
+                        await self.phone_login.cancel()
                     if mode in {"pick_group", "pick_hosts"}:
                         await self.restore_keyboard()
                     self.pending = self.input_mode = None
@@ -600,7 +607,7 @@ class Panel:
                             self.back = "hosts"
                             await self.render("Confirm hosts", "\n".join(label for _, label in labels), ("confirm", "cancel"))
                     else:
-                        await self.render("Quizbot", await self.execute(command, argument))
+                        await self.render("Quizbot", await self.execute(command, argument.casefold() if command == "/reply" else argument))
                 except (ValueError, csv.Error):
                     await self.render("Invalid input", "Check the command arguments and try again.", ("home",))
                 except Exception as exc:
@@ -614,7 +621,9 @@ class Panel:
                     await self.navigate("help" if message.text == "/help" else "home")
                 return
             try:
-                if mode == "add_knowledge" and message.document:
+                if mode.startswith("upload_") and message.document:
+                    await self.receive_upload(message)
+                elif mode == "add_knowledge" and message.document:
                     suffix = PurePath(message.document.file_name or "").suffix.lower()
                     if suffix not in {".json", ".txt"} or not 0 < (message.document.file_size or 0) <= 512_000:
                         raise ValueError("Send a .json or .txt file no larger than 500 KB.")
@@ -622,8 +631,6 @@ class Panel:
                     if not self.authorized(message.chat, message.from_user):
                         return
                     await self.submit(mode, stream.getvalue().decode("utf-8-sig"))
-                elif mode in {"csv", "fixed"}:
-                    await self.import_csv(message)
                 elif message.text:
                     await self.submit(mode, message.text.strip())
             except (ValueError, csv.Error):
@@ -760,10 +767,6 @@ class Panel:
                 if not isinstance(entity, User) or entity.bot:
                     raise ValueError("Expected a Telegram user")
                 argument = f"{group} {entity.id}"
-        if mode == "set_format":
-            self.commands.listener.set_question_format(argument)
-            await self.navigate("format")
-            return
         if mode == "add_host":
             group, host = argument.split()
             if not host.isdigit():

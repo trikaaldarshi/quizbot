@@ -38,3 +38,5 @@ sudo mv /etc/quizbot.env /etc/quizbot.env.post-upgrade
 sudo tar -C / -xzf /root/quizbot-pre-upgrade.tar.gz
 sudo systemctl start quizbot
 ```
+
+QuizPulse adds `csv_imports`, `knowledge_banks` and `host_names`, plus a nullable bank reference on the existing knowledge table. Older facts are assigned to a Legacy knowledge bank. The CSV and JSON upload schemas stay compatible. After merging and publishing, use the existing `quizbot.service` upgrade steps above. To roll back to a build that writes the old knowledge table layout, restore the pre-upgrade state archive as well as the old code. Keep the moved post-upgrade directory as a separate backup if newer imports need to be recovered.
