@@ -66,6 +66,7 @@ class Listener:
         self.generation = 0
         self.lock = asyncio.Lock()
         self.send_lock = asyncio.Lock()
+        self.settings_lock = asyncio.Lock()
         self.resume_at = 0.0
         self.last_cleanup = 0.0
         self.started_at = time.monotonic()
@@ -80,18 +81,25 @@ class Listener:
         self.hosts = self.storage.hosts()
         self.generation += 1
 
-    def emergency_stop(self):
+    async def persist_reply_settings(self):
+        # A concurrent import can hold SQLite's writer lock. Update runtime
+        # permissions first and serialize durable snapshots off the event loop.
+        async with self.settings_lock:
+            await asyncio.to_thread(self.storage.save_reply_settings,
+                                    self.reply_enabled, self.emergency_stopped)
+
+    async def emergency_stop(self):
         self.activate("stopped")
         self.emergency_stopped = True
-        self.storage.save_reply_settings(self.reply_enabled, True)
+        await self.persist_reply_settings()
 
-    def configure_replies(self, enabled):
-        self.storage.save_reply_settings(enabled, self.emergency_stopped)
+    async def configure_replies(self, enabled):
         self.reply_enabled = enabled
         if self.mode != "stopped" and not self.emergency_stopped:
             self.activate("multi" if enabled else "preview")
         else:
             self.generation += 1
+        await self.persist_reply_settings()
 
     def replying_to(self, chat_id):
         return bool(self.hosts.get(chat_id)) and not self.emergency_stopped and (

@@ -160,14 +160,16 @@ async def run(config, login):
 
         async def activate(candidate):
             nonlocal client
+            mode = listener.mode
             listener.activate("stopped")
             previous = client
             attach(candidate)
             listener.validated_groups.clear()
             client = commands.client = listener.client = candidate
-            if listener.reply_enabled and not listener.emergency_stopped:
-                listener.activate("multi")
-                await listener.validate_reply_groups()
+            if not listener.emergency_stopped and mode != "stopped":
+                listener.activate("multi" if mode == "multi" and listener.reply_enabled else "preview")
+                if listener.mode == "multi":
+                    await listener.validate_reply_groups()
             try:
                 await previous.disconnect()
             except Exception as exc:
