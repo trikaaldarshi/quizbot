@@ -145,7 +145,7 @@ class Matcher:
             if not in_scope(row):
                 continue
             for variant in variants:
-                if (len(query) >= 2 and (len(key.split()) < len(row.key.split()) - 1 or constraints(query)[0] is not None) and self.retrieval.compatible(query, variant)
+                if (len(query) >= 2 and (len(key.split()) < len(row.key.split()) - 1 or constraints(query)[0] is not None) and self.retrieval.compatible(query, variant, scoped=scope is not None)
                         and {t for t in query if not t[0].isdigit()} <= set(variant)
                         and not any(contains(key, e) for e in row.exclusions)):
                     semantic.append((row, "intent", 100.0, True))

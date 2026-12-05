@@ -124,3 +124,10 @@ def test_flexible_default_question_prefixes():
         assert result[1].strip() == ('What What is the reward?' if prefix == 'Q What' else 'What is the reward?')
     for text in ('Q0: reward?', 'Q01: reward?', 'Question 3: reward?', 'Announcement Q1: reward?'):
         assert pattern.match(text) is None
+
+def test_category_entity_and_short_active_task_question():
+    m = index(Entry('What is the individual prize pool?', 'fixture pool', category='WSOT', event_version='2026'),
+              Entry('What is the Task 2 minimum swap volume for South Asia Convert Go?', 'fixture volume', category='Convert Go', event_version='2026'))
+    assert m.match('wsot individual pool', ('WSOT', '2026')).answer == 'fixture pool'
+    assert m.match('task 2 minimum volume', ('Convert Go', '2026')).answer == 'fixture volume'
+    assert m.match('South Africa task 2 minimum volume', ('Convert Go', '2026')).answer is None

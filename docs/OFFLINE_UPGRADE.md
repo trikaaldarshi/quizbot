@@ -67,17 +67,17 @@ The default Q-prefix detector accepts optional spaces and parentheses around pos
 
 ## Measured results
 
-Complete suite on Python 3.12.14 passed 77 tests in 0.97 seconds. Telegram calls were mocked. Matching I/O isolation is tested by forbidding SQLite connections and socket connections after index construction.
+Complete suite on Python 3.12.14 passed 78 tests in 0.94 seconds. Telegram calls were mocked. A matching test prohibits SQLite connections and socket connection helpers after index construction.
 
 | Rows | Version | p50 ms | p95 ms | p99 ms | Peak RSS MiB | Build s | Import/reload s |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1000 | before | 0.0051 | 0.0071 | 0.0110 | 22.1 | 0.018 | 0.054 |
-| 5000 | before | 0.0056 | 0.0086 | 0.0132 | 42.8 | 0.088 | 0.304 |
-| 10000 | before | 0.0053 | 0.0076 | 0.0123 | 69.1 | 0.201 | 0.582 |
-| 50000 | before | 0.0059 | 0.0095 | 0.0208 | 279.3 | 1.382 | 3.318 |
-| 1000 | after | 0.0215 | 0.0328 | 0.0592 | 25.8 | 0.067 | 0.115 |
-| 5000 | after | 0.0220 | 0.0358 | 0.0551 | 65.1 | 0.338 | 0.607 |
-| 10000 | after | 0.0223 | 0.0374 | 0.0560 | 108.2 | 0.727 | 1.312 |
-| 50000 | after | 0.0232 | 0.0382 | 0.0499 | 483.1 | 4.170 | 7.278 |
+| 1000 | before | 0.0051 | 0.0070 | 0.0171 | 22.0 | 0.012 | 0.051 |
+| 5000 | before | 0.0052 | 0.0077 | 0.0403 | 42.8 | 0.092 | 0.254 |
+| 10000 | before | 0.0053 | 0.0078 | 0.0199 | 69.2 | 0.168 | 0.526 |
+| 50000 | before | 0.0061 | 0.0097 | 0.0242 | 279.3 | 1.308 | 3.172 |
+| 1000 | after | 0.0225 | 0.0350 | 0.0785 | 26.0 | 0.085 | 0.137 |
+| 5000 | after | 0.0226 | 0.0396 | 0.0662 | 65.0 | 0.382 | 0.686 |
+| 10000 | after | 0.0234 | 0.0385 | 0.0527 | 108.2 | 0.885 | 1.487 |
+| 50000 | after | 0.0241 | 0.0485 | 0.0831 | 481.7 | 4.802 | 7.572 |
 
 Both versions achieved 100% accuracy, 0% false positives and 0% unmatched positives on this synthetic workload. The new version is slower and uses more RAM on these existing easy cases. Its new rank/Hinglish behavior is exercised in separate regression tests. The measured synthetic p99 is below 0.5 ms at all requested sizes. Production target validation remains pending the real campaign bank and a representative query corpus.

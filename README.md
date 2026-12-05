@@ -11,7 +11,7 @@
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Telegram via Telethon](https://img.shields.io/badge/Telegram-Telethon-229ED9?style=for-the-badge&logo=telegram&logoColor=white)
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-087E8B?style=for-the-badge&logo=sqlite&logoColor=white)
-![Python test suite](https://img.shields.io/badge/pytest-66%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
+![Python test suite](https://img.shields.io/badge/pytest-78%20passed-21875A?style=for-the-badge&logo=pytest&logoColor=white)
 
 [🗺️ Roadmap](#roadmap) · [🛠️ Install](#install-on-ubuntu) · [🔐 Login](#login-methods) · [🤖 Bot commands](#bot-commands) · [🎛️ Controls](#bot-controls) · [💻 SSH commands](#ssh-service-commands) · [📥 CSV](#import-csv-banks)
 

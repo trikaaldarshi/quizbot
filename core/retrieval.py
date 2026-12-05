@@ -4,7 +4,7 @@ import math
 from bisect import bisect_right
 import re
 from collections import Counter, defaultdict
-from core.normalizer import normalize
+from core.normalizer import normalize, DISTINCTIONS
 
 SYNONYMS = {'btc': 'bitcoin', 'eth': 'ethereum', 'rewards': 'reward', 'prizes': 'reward', 'prize': 'reward',
             'tasks': 'task', 'min': 'minimum', 'max': 'maximum', 'needed': 'required',
@@ -14,6 +14,8 @@ SYNONYMS = {'btc': 'bitcoin', 'eth': 'ethereum', 'rewards': 'reward', 'prizes': 
             'full': 'meaning', 'form': 'meaning', 'stands': 'meaning'}
 FILLER = set('what whats is are the a an of for in to how much does do be will tell me required amount have needed'.split())
 CRITICAL = set('minimum maximum total individual team leaderboard first second third before after above below not no without except spot futures maker taker start end eligible ineligible usdt usdc btc eth bitcoin ethereum usd south north east west asia africa europe hours days weeks months where when who'.split())
+
+CRITICAL.update(DISTINCTIONS)
 
 def tokens(text):
     text = re.sub(r"\b(\d+)(?:st|nd|rd|th)\s+rank\b", r"rank \1", text, flags=re.I)
@@ -49,8 +51,9 @@ class Retrieval:
         self.ranges = defaultdict(set)
         for row in records:
             # Aliases contribute candidate discovery but never change the answer.
-            words = tokens(' '.join((row.entry.question, *row.entry.keywords)))
-            variants = tuple(tokens(v) for v in (row.entry.question, *row.entry.aliases))
+            entity = tuple(t for t in tokens(row.entry.category) if t not in CRITICAL and not t[0].isdigit())
+            words = tokens(' '.join((row.entry.question, *row.entry.keywords))) + entity
+            variants = tuple(tokens(v) + entity for v in (row.entry.question, *row.entry.aliases))
             self.rows[row.entry_id] = (row, variants)
             self.lengths[row.entry_id] = len(words)
             self.frequencies[row.entry_id] = Counter(words)
@@ -110,7 +113,7 @@ class Retrieval:
         return words, tuple(self.rows[i] for i in ranked), len(ids)
 
     @staticmethod
-    def compatible(query, variant):
+    def compatible(query, variant, scoped=False):
         qt, qr, qn = constraints(query)
         vt, vr, vn = constraints(variant)
         if qt != vt:
@@ -125,4 +128,9 @@ class Retrieval:
             qn, vn = remaining(query), remaining(variant)
         if qn != vn:
             return False
-        return (set(query) & CRITICAL) == (set(variant) & CRITICAL)
+        query_critical = set(query) & CRITICAL
+        variant_critical = set(variant) & CRITICAL
+        geography = {"south", "north", "east", "west", "asia", "africa", "europe"}
+        if scoped and not query_critical & geography:
+            variant_critical -= geography
+        return query_critical == variant_critical
