@@ -86,26 +86,16 @@ def setup(tmp_path):
 def test_reply_settings_restore_and_emergency_stop(tmp_path):
     async def scenario():
         command = setup(tmp_path)
-        for group in (-100, -200, -300):
-            await command.execute("/authorizegroup", f"{group} on")
-        await command.execute("/start", "")
-        result = await command.execute("/reply", "on")
-        assert "-300: no hosts" in result
-        assert "-400: organizer authorization required" in result
-        assert command.listener.replying_to(-100) and command.listener.replying_to(-200)
-        restarted = Listener(command.client, command.storage, command.banks, command.log, 30)
-        assert restarted.reply_enabled and not restarted.replying_to(-100)
-        restarted.activate("multi")
-        await restarted.validate_reply_groups()
-        assert restarted.replying_to(-100)
-        generation = command.listener.generation
-        await command.execute("/rmhosts", "-100 42")
-        assert command.listener.generation > generation and not command.listener.hosts[-100]
-        await command.execute("/rmgroup", "-200")
+        await command.execute("/reply", "on")
+        assert command.listener.replying_to(-100)
         assert not command.listener.replying_to(-200)
+        restarted = Listener(command.client, command.storage, command.banks, command.log, 30)
+        assert restarted.saved_mode == "reply" and not restarted.replying_to(-100)
+        assert restarted.target_group == -100
+        await command.execute("/rmhosts", "42")
+        assert not command.listener.hosts[-100]
         await command.execute("/stop", "")
-        assert command.storage.reply_settings()[:2] == (True, True)
-        await command.execute("/reply", "off")
+        assert command.storage.monitoring_target()[2] == "off"
         assert command.storage.reply_settings()[:2] == (False, True)
     asyncio.run(scenario())
 
@@ -187,7 +177,7 @@ def test_multiple_groups_and_pending_reply_cancellation(tmp_path):
 
         await listener.handle(event(-100, 1))
         await listener.handle(event(-200, 2))
-        assert [call.args[0] for call in commands.client.send_message.await_args_list] == [-100, -200]
+        assert [call.args[0] for call in commands.client.send_message.await_args_list] == [-100]
         waiting = asyncio.Event()
         release = asyncio.Event()
         pending = event(-100, 3)
@@ -203,7 +193,7 @@ def test_multiple_groups_and_pending_reply_cancellation(tmp_path):
         await commands.execute("/reply", "off")
         release.set()
         await task
-        assert commands.client.send_message.await_count == 2
+        assert commands.client.send_message.await_count == 1
     asyncio.run(scenario())
 
 

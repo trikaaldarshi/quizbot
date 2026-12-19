@@ -18,7 +18,7 @@ from aiogram.types import (
     InputRichBlockSectionHeading,
     InputRichBlockTable,
     InputRichMessage,
-    Message, InlineKeyboardButton, InlineKeyboardMarkup,
+    Message, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand, BotCommandScopeChat,
     ReplyKeyboardMarkup, ReplyKeyboardRemove, KeyboardButton,
     KeyboardButtonRequestChat, KeyboardButtonRequestUsers,
     RichBlockTableCell,
@@ -28,16 +28,20 @@ from aiogram.types import (
 )
 from telethon.tl.types import User
 
+from core.metrics import EventLog
 from handlers.csv_import import parse_csv
 from handlers.bank_panel import BankPanel
 from handlers.groups import resolve_group, resolve_user
 
 MENU = {
+    "test_on": ("Test ON", "🧪", None, "primary"),
+    "test_off": ("Test OFF", "🧪", None, "danger"),
+    "manage_banks": ("Manage Banks", "📚", None, "primary"),
     "statistics": ("Statistics", "📊", "5870930636742595124", "primary"),
     "knowledge": ("Context Knowledge", "📚", None, "primary"),
-    "reply_on": ("Replies OFF", "▶", None, "success"),
-    "reply_off": ("Replies ON", "■", None, "danger"),
-    "upload_context": ("Upload Context", "", None, "primary"),
+    "reply_on": ("Reply ON", "▶", None, "success"),
+    "reply_off": ("Reply OFF", "■", None, "danger"),
+    "upload_context": ("Upload JSON", "", None, "primary"),
     "delete_csv": ("Delete CSV", "", None, "danger"),
     "delete_context": ("Delete Context", "", None, "danger"),
     "review_upload": ("Done / Review", "", None, "primary"),
@@ -62,17 +66,25 @@ MENU = {
     "test": ("Test Question", "👀", "6215345988354187078", "primary"),
     "phone_login": ("Login by Phone", "📸", "6217445123555336373", "primary"),
     "session": ("Login & Session", "📸", "6217445123555336373", "primary"),
-    "status": ("Status", "📊", "5870930636742595124", "primary"),
+    "status": ("Status & Logs", "📊", "5870930636742595124", "primary"),
     "help": ("Help", "ℹ️", "6215374700210561803", "primary"),
     "health": ("Health Check", "💚", "6201713259645507075", "primary"),
     "home": ("Back", "◀️", "5877629862306385808", "link"),
     "confirm": ("Confirm", "✅", "5357069174512303778", "success"),
     "cancel": ("Cancel", "✖️", "5974083768233760323", "danger"),
 }
-HOME = (
-    "hosts", "groups", "csv", "upload_context", "delete_csv", "delete_context",
-    "test", "status", "preview", "reply_on", "settings",
-)
+HOME = ("reply_on", "test_on", "csv", "upload_context", "manage_banks", "status")
+BOT_COMMANDS = {
+    "start": "Show the dashboard", "reply": "Start or stop automatic group replies",
+    "test": "Start or stop private test diagnostics", "addgroup": "Set the target group ID",
+    "addhosts": "Add host usernames or IDs", "rmhosts": "Remove host usernames or IDs",
+    "listhosts": "List the active group's hosts", "addcsv": "Upload CSV banks",
+    "addcontext": "Upload JSON banks", "delcsv": "Manage and delete CSV banks",
+    "delcontext": "Manage and delete JSON banks", "banks": "List imported banks",
+    "status": "Show mode, counts and latency", "logs": "Read recent diagnostics",
+    "settings": "Manage the Telegram session", "ping": "Measure Telegram RPC latency",
+    "cancel": "Cancel the current operation", "context": "Show or change the event context",
+}
 ACTION_STYLES = {
     "pick_group": ("👥", "6311899902595047244", "primary"),
     "pick_hosts": ("⭐️", "6086888571707339638", "primary"),
@@ -132,15 +144,13 @@ INPUT_COMMANDS = {
 
 
 COMMAND_MODES = {
-    "/addhost": "add_host", "/rmhost": "remove_host", "/addgroup": "add_group",
-    "/selectgroup": "add_group", "/rmgroup": "drop_group", "/addcontext": "add_knowledge",
+    "/addcontext": "add_knowledge",
     "/editcontext": "edit_knowledge", "/rmcontext": "remove_knowledge",
     "/clearcontext": "clear_knowledge", "/viewcontext": "view_knowledge", "/testcontext": "test_knowledge",
-    "/authorizegroup": "authorize_group", "/addans": "add_answer", "/delans": "delete_answer",
+    "/addans": "add_answer", "/delans": "delete_answer",
 }
-READ_COMMANDS = {"/listhosts", "/listgroups", "/listcontext", "/reply", "/context", "/test",
-                 "/addhosts", "/addadmin", "/deladmin", "/listcsv", "/statistics", "/logs", "/ping", "/admins"}
-
+READ_COMMANDS = {"/addgroup", "/addhosts", "/rmhosts", "/listhosts", "/listcontext", "/reply",
+                 "/context", "/test", "/listcsv", "/statistics", "/logs", "/ping", "/banks"}
 
 SCREEN_COMMANDS = {
     "/start": "home", "/menu": "home", "/settings": "settings", "/status": "status",
@@ -157,7 +167,7 @@ def parse_command(text):
 
 
 def emergency_command(command, argument):
-    return (command, argument) if (command, argument) in {("/stop", ""), ("/reply", "off")} else None
+    return (command, argument) if (command, argument) in {("/stop", ""), ("/reply", "off"), ("/test", "off")} else None
 
 
 def emoji(icon, identifier):
@@ -227,6 +237,7 @@ class Panel(BankPanel):
         self.removed_selection = set()
         self.back = "home"
         self.screen_text = ""
+        self.custom_button_icons = True
         self.upload_queues = {"csv": [], "context": []}
         self.upload_review = None
         self.bank_kind = "csv"
@@ -243,45 +254,60 @@ class Panel(BankPanel):
     async def render(self, title="Control Panel", body="", actions=HOME, *, rows=()):
         self.showing_home = actions == HOME
         if self.showing_home:
-            title = "QuizPulse" if title == "Control Panel" else title
+            title = "⚡ QUIZPULSE" if title == "Control Panel" else title
             body = body or "Created by @shuklaji"
             if hasattr(self.commands, "dashboard"):
                 body = (await self.commands.dashboard()) + ("\n\n" + body if body else "")
             if self.latest_preview:
                 body += f"\n\nLatest private preview\n{self.latest_preview}"
         listener = getattr(self.commands, "listener", None)
-        actions = tuple(
-            "reply_off" if key == "reply_on" and getattr(listener, "reply_enabled", False)
-            else "stop" if key == "preview" and self.showing_home and getattr(listener, "mode", "stopped") != "stopped"
-            else key for key in actions
-        )
-        from core.metrics import EventLog
+        mode = getattr(listener, "mode", "stopped")
+        actions = tuple("reply_off" if key == "reply_on" and mode == "reply"
+                        else "test_off" if key == "test_on" and mode == "test"
+                        else key for key in actions)
         log = getattr(self.commands, "log", None)
         if isinstance(log, EventLog):
             title, body = log.redact(title), log.redact(body)
             rows = tuple(tuple(log.redact(value) for value in row) for row in rows)
         revision = secrets.token_hex(4)
         self.screen_text = "\n".join([title, body, *(" · ".join(row) for row in rows)]).strip()
-        buttons = []
-        for key in actions:
-            button = rich_button(key, revision)
-            label = button.text if isinstance(button.text, str) else "".join(
-                item for item in button.text if isinstance(item, str)).strip()
-            style = button.style if button.style in {"primary", "success", "danger"} else None
-            buttons.append(InlineKeyboardButton(text=label, callback_data=button.callback_data, style=style))
-        markup = InlineKeyboardMarkup(inline_keyboard=[buttons[i:i+2] for i in range(0, len(buttons), 2)])
+        def markup():
+            buttons = []
+            for key in actions:
+                button = rich_button(key, revision)
+                label = button.text
+                identifier = None
+                if not isinstance(button.text, str):
+                    label = "".join(item for item in button.text if isinstance(item, str)).strip()
+                    if self.custom_button_icons:
+                        identifier = next((item.custom_emoji_id for item in button.text
+                                           if isinstance(item, RichTextCustomEmoji)), None)
+                style = button.style if button.style in {"primary", "success", "danger"} else None
+                buttons.append(InlineKeyboardButton(text=label, callback_data=button.callback_data,
+                                                    style=style, icon_custom_emoji_id=identifier))
+            return InlineKeyboardMarkup(inline_keyboard=[buttons[i:i+2] for i in range(0, len(buttons), 2)])
+
+        async def publish(method, **kwargs):
+            try:
+                return await method(text=self.screen_text[:3900], reply_markup=markup(), **kwargs)
+            except TelegramBadRequest as exc:
+                error = exc.message.lower()
+                if not self.custom_button_icons or not any(
+                        phrase in error for phrase in ("emoji", "button_type_invalid", "button type invalid")):
+                    raise
+                self.custom_button_icons = False
+                return await method(text=self.screen_text[:3900], reply_markup=markup(), **kwargs)
+
         if self.message_id is not None:
             try:
-                await self.bot.edit_message_text(chat_id=self.owner, message_id=self.message_id,
-                                                 text=self.screen_text[:3900], reply_markup=markup)
+                await publish(self.bot.edit_message_text, chat_id=self.owner, message_id=self.message_id)
                 self.revision = revision
                 return
             except TelegramBadRequest as exc:
                 if "message is not modified" in exc.message.lower():
                     return
                 self.message_id = None
-        message = await self.bot.send_message(chat_id=self.owner, text=self.screen_text[:3900],
-                                              reply_markup=markup, protect_content=False)
+        message = await publish(self.bot.send_message, chat_id=self.owner, protect_content=False)
         self.message_id, self.revision = message.message_id, revision
 
     async def execute(self, command, argument=""):
@@ -302,6 +328,16 @@ class Panel(BankPanel):
                     await self.render()
                 except TelegramRetryAfter as exc:
                     self.commands.log.event("panel_rate_limited", seconds=exc.retry_after)
+
+    async def publish_test(self, text, generation):
+        listener = self.commands.listener
+        if isinstance(self.commands.log, EventLog):
+            text = self.commands.log.redact(text)
+        for offset in range(0, len(text), 1900):
+            if listener.mode != "test" or listener.generation != generation:
+                return
+            await self.bot.send_message(chat_id=self.owner, text=text[offset:offset + 1900],
+                                        protect_content=False, link_preview_options={"is_disabled": True})
 
     async def health(self):
         with self.commands.storage.connect() as db:
@@ -333,7 +369,7 @@ class Panel(BankPanel):
             await callback.answer("Use the latest panel or send /start.")
             return
         arrival_generation = getattr(self.commands.listener, "generation", 0)
-        emergency = {"stop": ("/stop", ""), "reply_off": ("/reply", "off")}.get(key)
+        emergency = {"stop": ("/stop", ""), "reply_off": ("/reply", "off"), "test_off": ("/test", "off")}.get(key)
         result = await self.apply_emergency(emergency) if emergency else None
         try:
             await callback.answer()
@@ -347,7 +383,7 @@ class Panel(BankPanel):
                 return
             if message.message_id != self.message_id or revision != self.revision:
                 return
-            if key in {"preview", "confirm", "reply_on"} and arrival_generation != getattr(self.commands.listener, "generation", 0):
+            if key in {"confirm", "reply_on", "test_on"} and arrival_generation != getattr(self.commands.listener, "generation", 0):
                 await self.render("Monitoring changed", "Retry from the current menu.")
                 return
             try:
@@ -379,8 +415,11 @@ class Panel(BankPanel):
         elif key == "cancel" and self.back != "home":
             target, self.back = self.back, "home"
             await self.navigate(target if hasattr(self.commands, "storage") else "home")
-        elif key in {"reply_on", "reply_off"}:
-            await self.render("Group Replies", await self.execute("/reply", "on" if key == "reply_on" else "off"))
+        elif key in {"reply_on", "reply_off", "test_on", "test_off"}:
+            mode, setting = key.split("_")
+            await self.render(body=await self.execute(f"/{mode}", setting))
+        elif key == "manage_banks":
+            await self.render("Manage Banks", await self.execute("/banks"), ("delete_csv", "delete_context", "home"))
         elif key == "remove_host" and hasattr(self.commands, "storage") and self.commands.storage.selected_group():
             self.back = "hosts"
             self.host_page = 0
@@ -497,11 +536,11 @@ class Panel(BankPanel):
                 await self.bot.send_message(chat_id=message.chat.id, text="You’re not allowed to use this bot.",
                                             protect_content=False)
             return
-        command, argument = parse_command(message.text)
-        if command == "/reply":
+        command, argument = parse_command(message.text or getattr(message, "caption", None))
+        if command == "/reply" or command == "/test" and argument.casefold() in {"on", "off"}:
             argument = argument.casefold()
         urgent = emergency_command(command, argument)
-        arrival_generation = getattr(self.commands.listener, "generation", 0) if command == "/reply" and argument == "on" else None
+        arrival_generation = getattr(self.commands.listener, "generation", 0) if command in {"/reply", "/test"} and argument == "on" else None
         result = await self.apply_emergency(urgent) if urgent else None
         async with self.lock:
             if not self.authorized(message.chat, message.from_user):
@@ -510,10 +549,10 @@ class Panel(BankPanel):
                 await self.finish_emergency(result)
                 return
             if arrival_generation is not None and arrival_generation != self.commands.listener.generation:
-                await self.command_error("Monitoring changed before this reply request could run. Send /reply on again.")
+                await self.command_error("Monitoring changed before this reply request could run. Send the mode command again.")
                 return
             if command:
-                await self.route_command(command, argument)
+                await self.route_command(command, argument, message)
                 return
             try:
                 shared_chat = getattr(message, "chat_shared", None)
@@ -539,7 +578,7 @@ class Panel(BankPanel):
                                                         for user, username in users.items()))
                         if not labels or not self.authorized(message.chat, message.from_user):
                             return
-                        self.pending = ("/addhosts", f"{group} " + " ".join(str(user) for user, _ in labels))
+                        self.pending = ("/addhosts", " ".join(str(user) for user, _ in labels))
                         await self.render("Confirm hosts", "\n".join(label for _, label in labels), ("confirm", "cancel"))
                     return
             except Exception as exc:
@@ -606,9 +645,9 @@ class Panel(BankPanel):
         self.pending = self.input_mode = self.bank_deletion = self.upload_review = None
         await self.render(body=result)
 
-    async def route_command(self, command, argument):
+    async def route_command(self, command, argument, message=None):
         known = command in SCREEN_COMMANDS or command in COMMAND_MODES or command in READ_COMMANDS or command in {
-            "/stop", "/dialogs", "/nextgroups",
+            "/stop",
         }
         if not known:
             await self.command_error("Unknown command. Send /help for available commands.")
@@ -620,9 +659,16 @@ class Panel(BankPanel):
             await self.command_error("Usage: /reply on, /reply off or /reply status.")
             return
         if command == "/test" and not argument:
-            await self.command_error("Usage: /test QUESTION")
+            await self.command_error("Usage: /test on or /test off")
             return
         try:
+            if command in {"/addcsv", "/addcontext"} and not argument and message is not None:
+                replied = getattr(message, "reply_to_message", None)
+                document = getattr(message, "document", None) or getattr(replied, "document", None)
+                if document:
+                    await self.navigate("csv" if command == "/addcsv" else "upload_context")
+                    await self.receive_upload(message, document)
+                    return
             if command in SCREEN_COMMANDS:
                 await self.navigate(SCREEN_COMMANDS[command])
                 if command in {"/delcsv", "/delcontext"} and argument:
@@ -637,17 +683,6 @@ class Panel(BankPanel):
             if self.input_mode in {"pick_group", "pick_hosts"}:
                 await self.restore_keyboard()
             self.pending = self.input_mode = self.bank_deletion = self.upload_review = None
-            if command in {"/dialogs", "/nextgroups"}:
-                if command == "/dialogs":
-                    self.dialog_offset = 0
-                dialogs = [d async for d in self.commands.client.iter_dialogs() if d.is_group]
-                page = dialogs[self.dialog_offset:self.dialog_offset + 10]
-                self.dialog_offset += 10
-                self.input_mode = "add_group"
-                await self.render("Accessible groups", "\n".join(f"{d.id}  {d.title}" for d in page)
-                                  + "\nSelect a group below. /nextgroups shows the next page.",
-                                  (*tuple(f"select_group:{d.id}" for d in page), "cancel"))
-                return
             target = COMMAND_MODES.get(command)
             if target:
                 self.back = ("knowledge" if target.endswith("_knowledge") else
@@ -656,26 +691,22 @@ class Panel(BankPanel):
                     await self.navigate(target)
                 else:
                     await self.submit(target, argument)
-            elif command in {"/addhosts", "/addadmin", "/deladmin"}:
-                group, *users = argument.split()
-                if not users or int(group) not in self.commands.listener.hosts:
-                    raise ValueError("Choose a group and host IDs.")
-                if command == "/deladmin":
-                    await self.submit("remove_host", argument)
-                else:
-                    labels = [await resolve_user(self.commands.client, user, int(group)) for user in users]
-                    self.pending = ("/addhosts", " ".join([group, *(str(user) for user, _ in labels)]))
-                    self.back = "hosts"
-                    await self.render("Confirm hosts", "\n".join(label for _, label in labels), ("confirm", "cancel"))
             else:
-                await self.render("Quizbot", await self.execute(command, argument.casefold() if command == "/reply" else argument))
-        except (ValueError, csv.Error):
-            await self.command_error(f"Invalid arguments for {command}. Check /help or use the menu.")
+                result = await self.execute(command, argument)
+                if command in {"/reply", "/test"} and argument in {"on", "off"} or command == "/addgroup":
+                    await self.render(body=result)
+                else:
+                    await self.render("QuizPulse", result, ("home",))
+        except (ValueError, csv.Error) as exc:
+            detail = str(exc) if command in {"/addgroup", "/addhosts", "/rmhosts", "/reply", "/test"} else "Check /help or use the menu."
+            await self.command_error(f"Invalid arguments for {command}. {detail}")
         except Exception as exc:
             self.commands.log.event("command_error", error_type=type(exc).__name__)
             await self.command_error("Command unavailable. Check Telegram access and try again.")
 
     async def command_error(self, text):
+        if isinstance(self.commands.log, EventLog):
+            text = self.commands.log.redact(text)
         await self.bot.send_message(chat_id=self.owner, text=text, protect_content=False)
 
     async def host_membership(self, group, user):
@@ -698,7 +729,7 @@ class Panel(BankPanel):
         if start + 8 < len(hosts):
             actions.append("host_next")
         if self.removed_selection:
-            self.pending = ("/rmhosts", " ".join(map(str, (group, *sorted(self.removed_selection)))))
+            self.pending = ("/rmhosts", " ".join(map(str, sorted(self.removed_selection))))
             actions.append("confirm")
         await self.render("Remove Hosts", "Selected: " + ", ".join(map(str, sorted(self.removed_selection))),
                           (*actions, "cancel"))
@@ -792,7 +823,7 @@ class Panel(BankPanel):
                 user, label = int(host), host
             else:
                 user, label = await resolve_user(self.commands.client, host, int(group) if mode == "add_host" else None)
-            self.pending = ("/addhosts" if mode == "add_host" else "/rmhosts", f"{group} {user}")
+            self.pending = ("/addhosts" if mode == "add_host" else "/rmhosts", str(user))
             self.input_mode = None
             await self.render("Confirm host change", label, ("confirm", "cancel"))
             return
@@ -839,61 +870,19 @@ class Panel(BankPanel):
 
 class PanelRouter:
     def __init__(self, bot, commands, manager_url, phone_login=None):
-        self.bot = bot
-        self.commands = commands
-        self.manager_url = manager_url
-        self.sudo = commands.storage.sudo_users()
         self.owner = Panel(bot, commands, manager_url, phone_login=phone_login)
-        self.operators = {}
-
-    def panel_for(self, user_id):
-        if user_id == self.owner.owner:
-            return self.owner
-        if user_id not in self.sudo:
-            return self.owner  # Reuse the owner's access denial view.
-        if user_id not in self.operators:
-            self.operators[user_id] = Panel(
-                self.bot, self.commands, self.manager_url,
-                user_id=user_id, has_access=self.sudo.__contains__,
-            )
-        return self.operators[user_id]
 
     async def message(self, message):
-        if message.chat.type != "private" or message.from_user is None:
-            return
-        user_id = message.from_user.id
-        command, argument = parse_command(message.text)
-        if command not in {"/addsudo", "/rmsudo"}:
-            await self.panel_for(user_id).on_message(message)
-            return
-        if not self.owner.authorized(message.chat, message.from_user):
-            return
-        async with self.owner.lock:
-            result = self.change_sudo(command, argument)
-            await self.owner.render(body=result)
-
-    def change_sudo(self, command, argument):
-        if not re.fullmatch(r"[1-9][0-9]{0,15}", argument) or int(argument) >= 2**52:
-            return f"Usage: {command} USER_ID"
-        user_id = int(argument)
-        if user_id == self.owner.owner:
-            return "The owner already has permanent access."
-        enabled = command == "/addsudo"
-        changed = self.commands.storage.set_sudo(user_id, enabled)
-        if enabled:
-            self.sudo.add(user_id)
-            return f"Sudo access granted to {user_id}." if changed else f"{user_id} already has sudo access."
-        self.sudo.discard(user_id)
-        self.operators.pop(user_id, None)
-        return f"Sudo access removed for {user_id}." if changed else f"{user_id} had no sudo access."
+        await self.owner.on_message(message)
 
     async def callback(self, callback):
-        await self.panel_for(callback.from_user.id).on_callback(callback)
+        await self.owner.on_callback(callback)
 
 
 def create_dispatcher(bot, commands, manager_url, phone_login=None):
     router = PanelRouter(bot, commands, manager_url, phone_login)
     commands.listener.publish_preview = router.owner.publish_preview
+    commands.listener.publish_test = router.owner.publish_test
     dispatcher = Dispatcher()
     dispatcher.message.register(router.message)
     dispatcher.callback_query.register(router.callback, F.data.startswith("qb:"))
@@ -903,4 +892,12 @@ def create_dispatcher(bot, commands, manager_url, phone_login=None):
 async def run_panel(token, commands, manager_url, phone_login=None):
     async with Bot(token) as bot:
         dispatcher = create_dispatcher(bot, commands, manager_url, phone_login)
+        try:
+            async with asyncio.timeout(8):
+                await bot.set_my_commands(
+                    [BotCommand(command=name, description=description) for name, description in BOT_COMMANDS.items()],
+                    scope=BotCommandScopeChat(chat_id=commands.owner),
+                )
+        except Exception as exc:
+            commands.log.event("command_menu_registration_failed", error_type=type(exc).__name__)
         await dispatcher.start_polling(bot, handle_signals=False, close_bot_session=False)

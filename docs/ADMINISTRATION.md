@@ -2,36 +2,30 @@
 
 Created by @shuklaji.
 
-Use commands in the private bot chat as owner or authorized operator. The panel offers confirmation before committing selected users, removals and knowledge changes.
+Use the private bot chat from the account configured as `OWNER_ID`. The owner can use a different Telegram account for the connected Telethon session.
 
-| Command | Purpose |
+| Command | Result |
 | --- | --- |
-| `/addgroup -1001234567890`, `/addgroup @groupusername` | Validate and configure a group. |
-| `/selectgroup GROUP` | Set the group used by host actions. |
-| `/rmgroup GROUP` | Remove the group, hosts and reply authorization after confirmation. |
-| `/listgroups` | Inspect configured groups, selected group, host counts and status. |
-| `/addhost @username`, `/addhost 123456789` | Resolve, validate and preview a host for the selected group. |
-| `/rmhost USER` | Preview host removal. The Remove Host screen supports multi-select. |
-| `/listhosts [GROUP_ID]` | List host IDs. |
-| `/addhost GROUP_ID USER`, `/rmhost GROUP_ID USER` | Target a group explicitly. |
-| `/addhosts GROUP_ID USER [USER ...]`, `/addadmin GROUP_ID USER`, `/deladmin GROUP_ID USER` | Compatibility commands. |
-| `/authorizegroup GROUP_ID on/off` | Record or revoke explicit organizer permission after confirmation. |
-| `/reply on/off/status` | Set or inspect the persistent multi-group reply preference. |
-| `/context CATEGORY EVENT_VERSION`, `/context clear` | Set or clear the active event. |
-| `/addcontext [FACTS]` | Preview a knowledge import. |
-| `/listcontext [OFFSET]` | List up to 30 facts. |
-| `/viewcontext ID` | Read one fact. |
-| `/editcontext JSON` | Preview replacement of facts with existing IDs. |
-| `/rmcontext ID`, `/clearcontext CLEAR` | Confirm fact deletion. |
-| `/testcontext QUESTION` | Test only the knowledge index. |
-| `/test QUESTION` | Test the combined answer engine. |
-| `/cancel`, `/start` | Cancel current input or reopen the panel. |
-| `/addcsv` in Saved Messages | Import a CSV using its caption or a reply. |
+| `/start` | Open the QuizPulse dashboard. |
+| `/reply on` | Validate the active group and hosts, then start automatic answer-only replies. Issue this command only after obtaining organizer permission. |
+| `/reply off` | Stop monitoring and group replies. Persist OFF and invalidate pending sends. |
+| `/test on` | Start monitoring and send diagnostics to the owner's private bot chat. Switches out of Reply mode. |
+| `/test off` | Stop Test mode. |
+| `/addgroup -1001234567890` | Validate and select a group by numeric ID. A different group starts in OFF. |
+| `/addhosts @host1 123456789` | Resolve and add one or more hosts to the active group. |
+| `/rmhosts @host1 123456789` | Remove one or more hosts from the active group. |
+| `/listhosts` | Show the active group's hosts. |
+| `/addcsv`, `/addcontext` | Start CSV or JSON upload. Attach files, use a command caption, or reply to an existing document. Review and confirm the batch. |
+| `/delcsv`, `/delcontext` | Select one or more banks for deletion. Confirm the selection. |
+| `/banks` | List CSV and JSON banks, IDs and record counts. |
+| `/status` | Show connection, active target, mode, inventories, counters and matching latency. |
+| `/logs` | Show recent copyable diagnostics. Use `/logs raw` for JSON. |
+| `/settings` | Manage the Telegram user session and active event context. |
+| `/ping` | Measure a Telegram RPC round trip independently of matching. |
+| `/cancel` | Cancel the active input or pending confirmation. |
 
-Start Preview clears Emergency Stop and starts private preview. Use **Group Replies** or `/reply on` to switch to automatically replying across validated, authorized groups with hosts. The stored preference can restore replies on restart after session and group access checks. Emergency Stop persists independently and blocks restores until cleared. Stop or disable invalidates pending answers that have yet to reach the Telegram send call. Telegram may already have accepted an in-flight send.
+`/menu`, `/stop`, `/reply status`, `/help`, and `/context [CATEGORY EVENT_VERSION|clear]` remain available. For a one-off debugging query use `/test QUESTION`. It only renders private diagnostics.
 
-Native pickers use an expiring unique request ID. Normalize group access through the connected user session. Cancel closes the keyboard and discards pending selection. The panel sends standard Telegram text with content protection disabled. Telegram controls layout and forwarding restrictions at the chat and client levels.
+Button toggles and mode commands share the same transitions. Both Reply and Test require a validated user session and configured hosts. OFF survives restarts. Saved Reply and Test modes are restored only after validation. A mode change invalidates work before it reaches the Telegram send call. Telegram can complete a send it already accepted.
 
-The panel can report unknown host membership when the connected session lacks permission to check it. A confirmed nonmember is rejected. Numeric host removal works after a user leaves or changes username. Picker identities, access checks, forwarding and client rendering still need a live Telegram smoke test on the deployment account.
-
-See the [current QuizPulse menu and command reference](QUIZPULSE.md) for bulk imports and bank deletion.
+For bulk imports, send the files in one session, review the per-file validation and then import the valid files. Each file stays independently deletable. See [QuizPulse workflows](QUIZPULSE.md) and [Lightsail upgrade and rollback](LIGHTSAIL_UPGRADE.md).

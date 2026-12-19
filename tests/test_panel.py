@@ -21,8 +21,8 @@ def test_compact_menu_uses_inline_buttons():
                   SimpleNamespace(owner=7), None)
     uvloop.run(panel.render())
     markup = panel.bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard
-    assert [len(row) for row in markup] == [2, 2, 2, 2, 2, 1]
-    assert [button.text for button in markup[0]] == ["Hosts", "Groups"]
+    assert [len(row) for row in markup] == [2, 2, 2]
+    assert [button.text for button in markup[0]] == ["Reply ON", "Test ON"]
 
 
 def test_panel_owner_controls_and_confirmation():
@@ -123,34 +123,21 @@ def test_private_preview_updates_only_the_owner_article():
     uvloop.run(scenario())
 
 
-def test_sudo_grant_revoke_and_persistence(tmp_path):
+def test_legacy_sudo_cannot_access_owner_panel(tmp_path):
     from database.storage import Storage
     from handlers.panel import PanelRouter
 
     async def scenario():
-        path = tmp_path / "quiz.sqlite3"
-        bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=1)),
-                              edit_message_text=AsyncMock())
-        commands = SimpleNamespace(owner=7, storage=Storage(path), execute=AsyncMock())
+        storage = Storage(tmp_path / "quiz.sqlite3")
+        storage.set_sudo(8, True)
+        bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=1)))
+        commands = SimpleNamespace(owner=7, storage=storage, execute=AsyncMock())
         router = PanelRouter(bot, commands, None)
-
-        async def message(user_id, text):
-            await router.message(SimpleNamespace(chat=SimpleNamespace(type="private", id=user_id),
-                                                 from_user=SimpleNamespace(id=user_id), text=text))
-
-        await message(8, "/addsudo 9")
-        assert not commands.storage.sudo_users()
-        await message(7, "/addsudo 8")
-        assert Storage(path).sudo_users() == {8}
-        await message(8, "/start")
-        panel = router.operators[8]
-        assert bot.send_message.await_args.kwargs["chat_id"] == 8
-        await message(8, "/addsudo 9")
-        assert commands.storage.sudo_users() == {8}
-        await message(7, "/rmsudo 8")
-        assert not Storage(path).sudo_users()
-        assert router.panel_for(8) is router.owner
-        assert not panel.has_access(8)
+        await router.message(SimpleNamespace(chat=SimpleNamespace(type="private", id=8),
+                                             from_user=SimpleNamespace(id=8), text="/start"))
+        assert "not allowed" in bot.send_message.await_args.kwargs["text"]
+        commands.execute.assert_not_awaited()
+        assert storage.sudo_users() == {8}
 
     uvloop.run(scenario())
 
@@ -234,7 +221,7 @@ def test_start_reuses_existing_dashboard():
         await panel.on_message(message)
         await panel.on_message(message)
         assert bot.send_message.await_count == 1
-        assert "QuizPulse" in bot.edit_message_text.await_args.kwargs["text"]
+        assert "QUIZPULSE" in bot.edit_message_text.await_args.kwargs["text"]
     uvloop.run(scenario())
 
 

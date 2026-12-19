@@ -5,6 +5,7 @@ import hashlib
 import os
 from collections import Counter, deque
 from html import unescape
+from core.match_output import diagnostic, provenance, reply_text
 from core.normalizer import normalize
 from core.retrieval import tokens, constraints
 import re
@@ -57,6 +58,9 @@ class Listener:
         prefixes = tuple(dict.fromkeys(part.strip() for part in (configured + " | " + DEFAULT_QUESTION_FORMAT).split("|")))
         self.question_pattern = compile_question_format(" | ".join(prefixes), max_templates=12)[1]
         self.publish_preview = None
+        self.publish_test = None
+        self.target_group, self.target_title, self.saved_mode = storage.monitoring_target()
+        self.skipped = self.sent = 0
         self.hosts = storage.hosts()
         self.context = storage.get_context()
         self.mode = "stopped"
@@ -72,6 +76,14 @@ class Listener:
         self.started_at = time.monotonic()
         self.match_counts = Counter()
         self.match_latencies = deque(maxlen=100)
+
+    async def set_monitoring(self, mode):
+        self.emergency_stopped = mode == "off"
+        self.reply_enabled = mode == "reply"
+        self.activate("stopped" if mode == "off" else mode, self.target_group)
+        self.saved_mode = mode
+        async with self.settings_lock:
+            await asyncio.to_thread(self.storage.save_monitoring_mode, self.target_group, self.saved_mode)
 
     def activate(self, mode, group=None):
         self.mode, self.reply_group = mode, group
@@ -146,7 +158,7 @@ class Listener:
         return (
             self.generation == generation
             and self.mode != "stopped"
-            and (self.mode != "reply" or self.reply_group == event.chat_id)
+            and (self.mode not in {"reply", "test"} or self.reply_group == event.chat_id)
             and event.sender_id in self.hosts.get(event.chat_id, ())
             and -5 <= age <= self.max_age
         )
@@ -156,6 +168,8 @@ class Listener:
         if getattr(getattr(event, "sender", None), "bot", False):
             return
         if not self.allowed(event, generation):
+            if self.mode != "stopped" and event.chat_id == self.target_group:
+                self.skipped += 1
             return
         # Record non-question edits too, so they can invalidate a pending revision.
         text = event.raw_text or ""
@@ -175,21 +189,30 @@ class Listener:
                 await asyncio.to_thread(self.storage.cleanup_messages, int(now) - max(86400, self.max_age + 60))
                 self.last_cleanup = now
             if not await asyncio.to_thread(self.storage.record, *coordinates, int(now), fingerprint):
+                self.skipped += 1
                 self.log.event("duplicate", chat_id=event.chat_id, message_id=event.id)
                 return
         if not prefix or not (question := prefix[1].strip()):
+            self.skipped += 1
             return
         matcher = self.banks.matcher
         result = matcher.match(question, self.context)
         self.match_counts[result.method if result.answer is not None else "NO_ANSWER"] += 1
         self.match_latencies.append(result.elapsed_ns)
-        self.log.event("match", chat_id=event.chat_id, message_id=event.id, question=question if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else "[disabled]",
-                       answer=result.answer if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else "[disabled]",
-                       normalized=normalize(question) if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else "[disabled]",
-                       constraints=constraints(tokens(question)) if os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else (),
-                       candidates=result.candidate_count, elapsed_ms=result.elapsed_ns / 1000000, method=result.method, reason=result.reason,
-                       banks=result.banks, score=result.score, elapsed_ns=result.elapsed_ns)
-        if result.answer is None:
+        bank_names, sources = provenance(matcher, result)
+        self.log.event("match", chat_id=event.chat_id, message_id=event.id,
+                       question=question if result.answer is None or self.mode == "test"
+                       or os.environ.get("QUIZBOT_DIAGNOSTICS") == "1" else "[disabled]",
+                       source_banks=", ".join(bank_names), sources=", ".join(sources),
+                       method=result.method, reason=result.reason, elapsed_ms=result.elapsed_ns / 1e6,
+                       score=result.score)
+        if self.mode == "test":
+            if self.publish_test and self.allowed(event, generation) and matcher is self.banks.matcher:
+                await self.publish_test(diagnostic(
+                    event.raw_text, result, bank_names, sources, normalized=normalize(question)), generation)
+            return
+        answer = reply_text(result.answer) if result.answer is not None else ""
+        if not answer:
             return
         for attempt in range(2):
             async with self.send_lock:
@@ -212,7 +235,8 @@ class Listener:
                     return
                 try:
                     if self.replying_to(event.chat_id):
-                        await self.client.send_message(destination, result.answer, reply_to=event.id, parse_mode=None)
+                        await self.client.send_message(destination, answer, reply_to=event.id, parse_mode=None)
+                        self.sent += 1
                     else:
                         preview = f"Group {event.chat_id} · {result.method}\n{question[:500]}\n\n{result.answer}"
                         await self.publish_preview(preview, generation)

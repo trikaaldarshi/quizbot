@@ -53,13 +53,14 @@ class TelegramRoutes:
 
 
 COMMANDS = (
-    ("/reply on", "Group Replies: ON"), ("/reply off", "Group Replies: OFF"),
-    ("/reply status", "Group Replies:"), ("/stop", "Monitoring stopped."),
-    ("/start", "QuizPulse"), ("/menu", "QuizPulse"), ("/cancel", "QuizPulse"),
+    ("/reply on", "Mode: REPLY"), ("/reply off", "Mode: OFF"),
+    ("/test on", "Mode: TEST"), ("/test off", "Mode: OFF"),
+    ("/reply status", "Mode:"), ("/stop", "Monitoring stopped."),
+    ("/start", "QUIZPULSE"), ("/menu", "QUIZPULSE"), ("/cancel", "QUIZPULSE"),
     ("/status", "RAM index loaded"), ("/addcsv", "Upload CSV"),
     ("/addcontext", "Upload Context"), ("/delcsv", "CSV Banks"), ("/delcontext", "Context Banks"),
     ("/test Fixture question?", "Fixture answer"), ("/context", "Active context:"),
-    ("/settings", "Settings"), ("/help", "Start Preview"),
+    ("/settings", "Settings"), ("/help", "/test on"),
 )
 STATES = (
     ("idle", None), ("phone", "phone_login"), ("code", "phone_login"),
@@ -82,9 +83,9 @@ def test_registered_command_in_each_state(tmp_path, label, mode, command, expect
         await route.text(command)
         assert expected in route.output
         route.login.submit.assert_not_awaited()
-        assert service.listener.mode == "stopped"
-        if command in {"/reply on", "/reply off", "/stop"}:
-            assert service.storage.reply_settings()[:2] == (command == "/reply on", command == "/stop")
+        expected_mode = {"/reply on": "reply", "/test on": "test"}.get(command, "stopped")
+        assert service.listener.mode == expected_mode
+        assert service.storage.monitoring_target()[2] == ("off" if expected_mode == "stopped" else expected_mode)
         assert service.banks.matcher.match("Fixture question?").answer == "Fixture answer"
     asyncio.run(scenario())
 
@@ -102,7 +103,7 @@ def test_registered_unknown_malformed_and_unauthorized_commands(tmp_path):
             assert expected in route.output
         assert route.panel.input_mode == "phone_login"
         await route.text("/addsudo 90")
-        assert service.storage.sudo_users() == {90}
+        assert not service.storage.sudo_users()
         route.login.submit.assert_not_awaited()
         service.listener.activate("preview")
         for command, _ in COMMANDS:
@@ -118,19 +119,19 @@ def test_registered_buttons_and_commands_share_transition(tmp_path):
         service = setup(tmp_path)
         route = TelegramRoutes(service)
         await route.text("/menu")
-        await route.button("preview")
-        assert service.listener.mode == "preview"
+        await route.button("test_on")
+        assert service.listener.mode == "test"
         await route.text("/reply on")
-        assert service.listener.mode == "multi" and "Replies ON" in route.output
+        assert service.listener.mode == "reply" and "Mode: REPLY" in route.output
         generation = service.listener.generation
         await route.button("reply_off")
         assert service.listener.generation == generation + 1
-        assert service.listener.mode == "preview" and "Replies OFF" in route.output
-        await route.button("stop")
+        assert service.listener.mode == "stopped" and "Mode: OFF" in route.output
+        await route.text("/test on")
+        await route.button("test_off")
         assert service.listener.mode == "stopped"
-        await route.text("/reply on")
         restart = Listener(service.client, service.storage, service.banks, service.log, 30)
-        assert restart.reply_enabled and restart.emergency_stopped and restart.mode == "stopped"
+        assert restart.saved_mode == "off" and restart.mode == "stopped"
     asyncio.run(scenario())
 
 
@@ -144,14 +145,14 @@ def test_registered_emergency_during_upload_and_sqlite_write(tmp_path):
         await service.execute("/start", "")
         entered = threading.Event()
         release = threading.Event()
-        save = service.storage.save_reply_settings
+        save = service.storage.save_monitoring_mode
 
         def blocked_save(*args):
             entered.set()
             assert release.wait(3)
             save(*args)
 
-        service.storage.save_reply_settings = blocked_save
+        service.storage.save_monitoring_mode = blocked_save
         await route.panel.lock.acquire()
         old_on = asyncio.create_task(route.text("/reply on"))
         await asyncio.sleep(0)
@@ -177,7 +178,6 @@ def test_registered_reply_off_cancels_send_waiting_for_destination(tmp_path):
         service.banks.add("fixture", [Entry("Fixture question?", "Fixture answer")])
         await service.execute("/authorizegroup", "-100 on")
         await route.text("/menu")
-        await route.button("preview")
         await route.text("/reply on")
         service.client.send_message = AsyncMock()
         reached = asyncio.Event()
@@ -196,8 +196,11 @@ def test_registered_reply_off_cancels_send_waiting_for_destination(tmp_path):
         release.set()
         await work
         service.client.send_message.assert_not_awaited()
-        assert service.listener.mode == "preview"
+        assert service.listener.mode == "stopped"
         event.id += 1
+        await service.listener.handle(event)
+        assert "Fixture answer" not in route.output
+        await route.text("/test on")
         await service.listener.handle(event)
         assert "Fixture answer" in route.output
     asyncio.run(scenario())
@@ -264,19 +267,16 @@ def test_registered_compatibility_commands(tmp_path):
         service.client.get_entity.side_effect = lambda reference: fixture if reference == -100 else original(reference)
         route = TelegramRoutes(service)
         commands = (
-            ("/addgroup -100", "Confirm group change"), ("/selectgroup -100", "Confirm group change"),
-            ("/rmgroup -100", "Confirm group change"), ("/listgroups", "Quiz"),
-            ("/addhost 42", "Confirm host change"), ("/rmhost 42", "Confirm host change"),
-            ("/listhosts", "42"), ("/addhosts -100 42", "Confirm hosts"),
-            ("/addadmin -100 42", "Confirm hosts"), ("/deladmin -100 42", "Confirm host change"),
-            ("/authorizegroup -100 on", "Confirm organizer authorization"),
+            ("/addgroup -100", "Group already configured"),
+            ("/listhosts", "42"), ("/addhosts 42 99", "added"),
+            ("/rmhosts 99", "removed"), ("/banks", "CSV banks"),
             ("/addcontext " + SAMPLE.read_text(), "Confirm knowledge change"),
             ("/editcontext " + SAMPLE.read_text(), "Confirm knowledge change"),
             ("/listcontext", "No facts"), ("/viewcontext example", "Fact not found"),
             ("/rmcontext example", "Confirm knowledge change"), ("/clearcontext CLEAR", "Confirm knowledge change"),
             ("/testcontext Fixture question?", "NO_ANSWER"), ("/context Example v1", "Example (v1)"),
             ("/context clear", "Active context: none"), ("/listcsv", "No banks"),
-            ("/statistics", "Knowledge scopes:"), ("/admins", "42"),
+            ("/statistics", "Knowledge scopes:"),
             ("/addans Q: Fixture question?\nA: Fixture answer", "saved"),
             ("/delans 1", "Confirm action"),
         )
