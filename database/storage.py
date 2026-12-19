@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS hosts (
     group_id INTEGER NOT NULL REFERENCES groups, user_id INTEGER NOT NULL,
     PRIMARY KEY (group_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS monitoring_mode (
+    id INTEGER PRIMARY KEY CHECK(id=1), group_id INTEGER REFERENCES groups ON DELETE CASCADE,
+    mode TEXT NOT NULL CHECK(mode IN ('off','reply','test'))
+);
 CREATE TABLE IF NOT EXISTS reply_settings (
     id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, stopped INTEGER NOT NULL
 );
@@ -146,12 +150,33 @@ class Storage:
         identifier, title, username, accessible = row
         return f"{title} ({identifier}) @{username or 'none'}; access verified at selection: {bool(accessible)}"
 
-    def select_group(self, identifier, title, username):
+    def select_group(self, identifier, title, username, *, reset_monitoring=False):
         with self.connect() as db:
             db.execute("INSERT OR IGNORE INTO groups VALUES (?)", (identifier,))
             db.execute("INSERT OR REPLACE INTO group_details VALUES (?,?,?,1)",
                        (identifier, title, username or ""))
             db.execute("INSERT OR REPLACE INTO selected_group VALUES (1,?)", (identifier,))
+            if reset_monitoring:
+                db.execute("INSERT OR REPLACE INTO monitoring_mode VALUES (1,?,'off')", (identifier,))
+                db.execute("INSERT OR REPLACE INTO reply_settings VALUES (1,0,1)")
+
+    def monitoring_target(self):
+        with self.connect() as db:
+            selected = db.execute("SELECT group_id FROM selected_group WHERE id=1").fetchone()
+            if selected:
+                group = selected[0]
+            else:
+                candidates = db.execute("SELECT id FROM groups LIMIT 2").fetchall()
+                group = candidates[0][0] if len(candidates) == 1 else None
+            row = db.execute("SELECT group_id,mode FROM monitoring_mode WHERE id=1").fetchone()
+            title = db.execute("SELECT title FROM group_details WHERE id=?", (group,)).fetchone()
+        return group, title[0] if title else "", row[1] if row and row[0] == group else "off"
+
+    def save_monitoring_mode(self, group, mode):
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO monitoring_mode VALUES (1,?,?)", (group, mode))
+            # Keep older service versions from resuming stale multi-group settings.
+            db.execute("INSERT OR REPLACE INTO reply_settings VALUES (1,0,1)")
 
     def hosts(self):
         with self.connect() as db:

@@ -27,10 +27,10 @@ class BankPanel:
         await self.render("Upload CSV" if self.bank_kind == "csv" else "Upload Context",
                           body, (*actions, "cancel", "home"))
 
-    async def receive_upload(self, message):
+    async def receive_upload(self, message, document=None):
         kind = self.input_mode.removeprefix("upload_")
         queue = self.upload_queues[kind]
-        document = message.document
+        document = document or message.document
         name = PurePath(document.file_name or "Unnamed file").name[:150]
         limit = MAX_CSV_BYTES if kind == "csv" else MAX_CONTEXT_BYTES
         suffix = ".csv" if kind == "csv" else ".json"

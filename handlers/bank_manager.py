@@ -27,6 +27,7 @@ class BankManager:
                 yield entry_id, bank, Entry(**values)
 
         matcher = Matcher(records())
+        matcher.bank_names = dict(db.execute("SELECT id,name FROM banks"))
         ids = {row[0] for row in db.execute("SELECT id FROM banks WHERE name LIKE '[Fixed Terms] %'")}
         matcher.fixed = Matcher(row for row in ((r.entry_id, r.bank_id, r.entry)
                                 for rows in matcher.exact.values() for r in rows) if row[1] in ids) if ids else None

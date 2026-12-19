@@ -114,7 +114,7 @@ def test_panel_commands_and_queue_deletion(tmp_path):
             event.answer.assert_awaited_once()
         await panel.on_message(message("/menu"))
         markup = bot.send_message.await_args.kwargs["reply_markup"]
-        assert [len(row) for row in markup.inline_keyboard] == [2, 2, 2, 2, 2, 1]
+        assert [len(row) for row in markup.inline_keyboard] == [2, 2, 2]
         for command in ("/settings", "/status", "/help", "/context", "/context clear", "/test test", "/reply status"):
             await panel.on_message(message(command))
         for key in HOME:
@@ -137,7 +137,7 @@ def test_panel_commands_and_queue_deletion(tmp_path):
         await panel.on_message(message("/stop"))
         assert commands.listener.mode == "stopped"
         await panel.on_message(message("/reply on"))
-        assert commands.listener.mode == "stopped" and commands.listener.reply_enabled
+        assert commands.listener.mode == "reply" and commands.listener.reply_enabled
         await panel.on_message(message("/delcontext"))
         await panel.on_message(message("/delcsv"))
         await button("delete_all")

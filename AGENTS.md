@@ -6,12 +6,12 @@ Quizbot consumes external question banks through **Upload CSV** in the owner-onl
 
 Use `docs/CSV_SPECIFICATION.md` as the import and matching contract. Preserve support for two-column banks and keep question and answer text intact. Only commit reviewed public examples. Keep private bank data and Telegram sessions out of Git.
 
-Answer retrieval is fully offline. Do not add AI, web, embeddings or article requests to matching. Return NO_ANSWER when local evidence is insufficient. Start in private preview when activating monitoring. Group replies require organizer authorization.
+Answer retrieval is fully offline. Do not add AI, web, embeddings or article requests to matching. Return NO_ANSWER when local evidence is insufficient. Default to OFF. Reply mode requires the owner to confirm organizer authorization by explicitly enabling it. Test mode sends diagnostics privately.
 
 Run `python -m pytest -q` before publishing changes.
 
 
-Preserve the eight-column CSV contract and external text. Fixed Terms uploads mark bank metadata through the bank name, without editing CSV entries. OWNER_ID controls the bot independently of the Telethon account identity. Group/user picker requests must be validated with the userbot before group selection. Keep control output copyable and keep credentials out of diagnostics.
+Preserve the eight-column CSV contract and external text. Fixed Terms uploads mark bank metadata through the bank name, without editing CSV entries. OWNER_ID controls the bot independently of the Telethon account identity. Validate the single group and its hosts with the userbot. Keep Reply and Test mutually exclusive. Keep control output copyable and keep credentials out of diagnostics.
 
 Benchmark changes with `python -m benchmarks.benchmark_offline --size 50000`. Report synthetic results separately from production coverage. Do not infer missing campaign answers.
 

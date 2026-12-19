@@ -2,6 +2,13 @@
 
 # Changelog
 
+## QuizPulse command-first controls
+
+- Reduced the dashboard to six actions and moved active-group and host setup to owner-only commands.
+- Added persisted OFF, Reply and Test modes bound to the selected group. Legacy setups start OFF.
+- Sent answer-only group messages for CSV and Context Knowledge. Kept sources, bank names and matching latency in private diagnostics.
+- Reused bulk import, stable bank IDs and reviewed deletion for both formats.
+
 ## Offline engine upgrade — 2026-12-05
 
 - Added deterministic token, task, rank interval and BM25 candidate indexes in RAM.

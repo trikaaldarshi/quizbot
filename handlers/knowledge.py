@@ -9,7 +9,10 @@ from core.knowledge import Fact, Knowledge
 
 
 def load_knowledge(db):
-    return Knowledge(Fact(**json.loads(payload)) for payload, in db.execute("SELECT payload FROM knowledge"))
+    rows = db.execute("""SELECT k.payload, b.name FROM knowledge k
+                         LEFT JOIN knowledge_banks b ON b.id=k.bank_id""").fetchall()
+    facts = [Fact(**json.loads(payload)) for payload, _ in rows]
+    return Knowledge(facts, {fact.id: row[1] for fact, row in zip(facts, rows) if row[1]})
 
 
 def manage(banks, command, argument):

@@ -121,9 +121,7 @@ async def run(config, login):
         banks = await asyncio.to_thread(BankManager, storage)
         listener = Listener(client, storage, banks, log, config.max_age)
         commands = Commands(client, owner, listener, banks, storage, log)
-        if account and listener.reply_enabled and not listener.emergency_stopped:
-            listener.activate("multi")
-            validation_task = asyncio.create_task(listener.validate_reply_groups())
+        commands.session_ready = account is not None
 
         async def on_group(event):
             if event.is_group:
@@ -160,16 +158,12 @@ async def run(config, login):
 
         async def activate(candidate):
             nonlocal client
-            mode = listener.mode
-            listener.activate("stopped")
+            await listener.set_monitoring("off")
             previous = client
             attach(candidate)
             listener.validated_groups.clear()
             client = commands.client = listener.client = candidate
-            if not listener.emergency_stopped and mode != "stopped":
-                listener.activate("multi" if mode == "multi" and listener.reply_enabled else "preview")
-                if listener.mode == "multi":
-                    await listener.validate_reply_groups()
+            commands.session_ready = True
             try:
                 await previous.disconnect()
             except Exception as exc:
@@ -187,6 +181,18 @@ async def run(config, login):
         log.event("ready", mode="stopped")
         manager_url = os.environ.get("QUIZBOT_MANAGER_URL") or f"tg://user?id={owner}"
         panel_task = asyncio.create_task(run_panel(panel_token, commands, manager_url, phone_login))
+        if account and listener.saved_mode in {"reply", "test"}:
+            mode_to_restore, startup_generation = listener.saved_mode, listener.generation
+
+            async def restore_monitoring():
+                if listener.generation != startup_generation:
+                    return
+                try:
+                    await commands.monitor(mode_to_restore, "on")
+                except Exception as exc:
+                    log.event("monitoring_restore_failed", error_type=type(exc).__name__)
+
+            validation_task = asyncio.create_task(restore_monitoring())
         stop_task = asyncio.create_task(stop.wait())
         wait_for = (panel_task, stop_task)
         done, _ = await asyncio.wait(wait_for, return_when=asyncio.FIRST_COMPLETED)

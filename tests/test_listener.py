@@ -170,11 +170,11 @@ def test_stop_wins_over_pending_start(tmp_path):
             return SimpleNamespace(id=7)
         client.get_me = get_me
         commands = Commands(client, 7, listener, listener.banks, listener.storage, Mock())
-        task = asyncio.create_task(commands.execute("/start", ""))
+        task = asyncio.create_task(commands.execute("/reply", "on"))
         await asyncio.sleep(0)
         listener.activate("stopped")
         pending.set()
-        assert "cancelled" in await task
+        assert "Monitoring changed" in await task
         assert listener.mode == "stopped"
 
     asyncio.run(scenario())

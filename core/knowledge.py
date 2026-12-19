@@ -143,8 +143,19 @@ def event_kind(text):
     return None
 
 
+class KnowledgeAnswer(str):
+    """Detailed diagnostic text with independently rendered reply data."""
+
+    def __new__(cls, diagnostic, reply, facts):
+        result = super().__new__(cls, diagnostic)
+        result.reply = reply
+        result.facts = tuple(facts)
+        return result
+
+
 class Knowledge:
-    def __init__(self, facts):
+    def __init__(self, facts, bank_names=None):
+        self.bank_names = bank_names or {}
         self.scopes = defaultdict(lambda: defaultdict(list))
         self.names = defaultdict(set)
         self.terms = defaultdict(set)
@@ -292,14 +303,16 @@ class Knowledge:
             return None, "list_scope_required"
         if plural and not expected and len(compatible) < 2:
             return None, "incomplete_entity_list"
-        answers = []
+        answers, replies, matched_facts = [], [], []
         for entity, evidence in sorted(compatible.items()):
             first = evidence[0]
             sources = ", ".join(sorted({fact.source for fact in evidence}))
             editions = ", ".join(sorted({fact.event_version for fact in evidence}))
+            replies.append(first.entity)
+            matched_facts.extend(evidence)
             answers.append(f"{first.entity} · {editions}\nSource: {sources}")
         answer = "\n".join(answers)
-        return (answer, "knowledge") if len(answer) <= 4000 else (None, "answer_too_long")
+        return (KnowledgeAnswer(answer, "\n".join(replies), matched_facts), "knowledge") if len(answer) <= 4000 else (None, "answer_too_long")
 
     def _match(self, key, active):
         padded = f" {key} "
@@ -375,7 +388,7 @@ class Knowledge:
             return None, "unmatched"
         if not names and not active:
             return None, "unmatched"
-        answers = []
+        answers, replies, matched_facts = [], [], []
         numbers = {word for word in words if word[0].isdigit()}
         numbers -= set(scope[1].split())
         for attribute in sorted(attributes):
@@ -396,6 +409,10 @@ class Knowledge:
             value = " ".join(filter(None, (fact.value, fact.units)))
             condition = f" ({fact.conditions})" if fact.conditions else ""
             sources = ", ".join(sorted({item.source for item in matches}))
+            reply_value = fact.value + fact.units if fact.units in {"x", "×", "%"} else value
+            reply = f"{reply_value}{condition}"
+            replies.append(f"{attribute.capitalize()}: {reply}" if len(attributes) > 1 else reply)
+            matched_facts.extend(matches)
             answers.append(f"{attribute.capitalize()}: {value}{condition}\nSource: {sources}\nEdition: {fact.event_version}")
         answer = "\n\n".join(answers)
-        return (answer, "knowledge") if len(answer) <= 4000 else (None, "answer_too_long")
+        return (KnowledgeAnswer(answer, "\n".join(replies), matched_facts), "knowledge") if len(answer) <= 4000 else (None, "answer_too_long")
